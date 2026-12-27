@@ -110,6 +110,10 @@ priv fn draw_watching(a: App, mut v: ui.View<Msg>, wide: f32) {
         choice_row(mut v, "skips", ("Skip intros and credits", "In shows. Where a file does not say where they are, a list that people make together may."), worded(.Skips, ["When I say so", "By itself", "Never"], match s.skips { .ByItself => "By itself", .Never => "Never", .Ask => "When I say so" }), wide, ink)
         divider(mut v, "4", ink)
         choice_row(mut v, "screen", ("Where to play", "Another player opens the film on its own, and Bloodstream cannot keep your place in it then."), worded(.Screen, screens, screen), wide, ink)
+        if a.can.stay {
+            divider(mut v, "on top line", ink)
+            choice_row(mut v, "on top", ("Stay on top", "The window with the film stays over your other apps. A right click on the film has this too."), worded(.OnTop, [t.word() for t in bloodstream.core.ON_TOP], s.on_top.word()), wide, ink)
+        }
     }
 }
 

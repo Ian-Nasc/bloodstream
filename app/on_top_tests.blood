@@ -1,0 +1,117 @@
+/// The window over other apps: when it is, and the menu that a right click on the film brings.
+namespace bloodstream
+
+/// What somebody chose, with the film as `name` shows it.
+priv fn topped(name: str, chosen: bloodstream.core.OnTop) -> App {
+    let a = film_at(name)
+    a.settings.on_top = chosen
+    a
+}
+
+test "the window is over the others while the film plays, or while it is there, and never without being asked" {
+    for (name, playing, open) in [("playing", true, true), ("finding", true, true), ("opening", true, true), ("failed", false, true), ("over", false, true), ("casting", false, false), ("airplay", false, false), ("home", false, false), ("beside", false, false)] {
+        let (never, first, second) = (topped(name, .Never).stays_on_top(), topped(name, .Playing).stays_on_top(), topped(name, .Open).stays_on_top())
+        assert "$name $never $first $second" == "$name false $playing $open"
+    }
+}
+
+test "a pause lets the window go only when it stays for as long as the film plays" {
+    for (chosen, stays) in [(bloodstream.core.OnTop.Playing, false), (.Open, true)] {
+        let a = topped("playing", chosen)
+        a.hear(.PlayPause)
+        assert a.watch[0].paused && a.stays_on_top() == stays
+        a.hear(.PlayPause)
+        assert a.stays_on_top()
+        a.hear(.CloseFilm)
+        assert !a.stays_on_top()
+    }
+}
+
+test "a window that fills the screen, or is on its way there or back, is a plain one" {
+    let a = topped("playing", .Open)
+    a.hear(.Full)
+    assert a.full && !a.stays_on_top()
+    a.whole = true
+    a.hear(.Full)
+    assert !a.full && !a.stays_on_top()
+    a.whole = false
+    assert a.stays_on_top()
+}
+
+test "where the window cannot stay over others, nothing offers it" {
+    let a = topped("playing", .Open)
+    a.can.stay = false
+    assert !a.stays_on_top() && touched(a, .Down { button: .Right, clicks: 1 }, false) == "pass"
+    let s = sampled("settings")
+    assert shows_on(s, draw_settings, chip_of("watching", "on top", 1))
+    s.can.stay = false
+    assert !shows_on(s, draw_settings, chip_of("watching", "on top", 1))
+}
+
+test "Settings keep what was chosen" {
+    let a = sampled("settings")
+    press_on(mut a, draw_settings, chip_of("watching", "on top", 1))
+    assert a.settings.on_top == .Playing && a.jobs.any({ j => j is .SaveSettings(text) && text.contains("Playing") })
+}
+
+/// What a button of the mouse does to the film at 300, 200, in a word.
+priv fn touched(a: App, move kind: ui.InputKind, ctrl: bool) -> str {
+    let e = ui.InputEvent { kind: move kind, x: 300.0, y: 200.0, rect: ui.Rect { x: 0.0, y: 0.0, w: a.width, h: a.height }, mods: ui.Mods { ctrl }, time_ns: 1 }
+    match film_touch(e, a, a.watch[0]) {
+        .Send(.OpenMenu(.Film { x, y })) => "menu at ${x.to_i64()},${y.to_i64()}", .Send(.Full) => "full", .Send(.PlayPause) => "play", .Send(_) => "something", .Take => "nothing", .Pass => "pass"
+    }
+}
+
+test "a right click brings the menu where it was, and neither pauses the film nor fills the screen" {
+    let a = film_at("playing")
+    assert touched(a, .Down { button: .Right, clicks: 1 }, false) == "menu at 300,200"
+    // Quick ones are no double press.
+    assert touched(a, .Down { button: .Right, clicks: 2 }, false) == "menu at 300,200"
+    assert touched(a, .Down { button: .Left, clicks: 1 }, true) == "menu at 300,200"
+    assert touched(a, .Down { button: .Left, clicks: 1 }, false) == "pass" && touched(a, .Down { button: .Left, clicks: 2 }, false) == "full" && touched(a, .Down { button: .Middle, clicks: 2 }, false) == "pass"
+    a.hear(.OpenMenu(.Film { x: 300.0, y: 200.0 }))
+    assert touched(a, .Up { button: .Right }, false) == "nothing" && !a.watch[0].paused
+    // Another one at the same place leaves it open, or letting go would be a press on the film.
+    assert touched(a, .Down { button: .Right, clicks: 2 }, false) == "nothing" && touched(a, .Down { button: .Left, clicks: 1 }, true) == "nothing"
+    // Elsewhere it goes along.
+    a.hear(.OpenMenu(.Film { x: 500.0, y: 200.0 }))
+    assert a.watch[0].menu == .Film { x: 500.0, y: 200.0 }
+}
+
+test "a choice in the menu counts at once, is kept, and closes it" {
+    let a = film_at("on-top")
+    let w = film_scene(a)
+    let .Some(r) = w.rect_of(film_node(["menus", "panel", "on top"]).index(2)) else { assert false; return }
+    act(mut w, mut a, .Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    act(mut w, mut a, .Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    assert a.settings.on_top == .Open && a.stays_on_top() && a.watch[0].menu == .Closed && !a.watch[0].paused && a.jobs.any({ j => j is .SaveSettings(_) })
+}
+
+test "Escape and a press beside the menu only close it" {
+    for way in 0..2 {
+        let a = film_at("on-top")
+        let w = film_scene(a)
+        if way == 0 { press(mut w, mut a, .Escape) } else { act(mut w, mut a, .Down { x: 200.0, y: 600.0 }); act(mut w, mut a, .Up { x: 200.0, y: 600.0 }) }
+        assert a.is_watching() && a.watch[0].menu == .Closed && !a.watch[0].paused && a.settings.on_top == .Playing
+    }
+}
+
+test "the menu is whole in the window, wherever the click was and however small that is" {
+    for (wide, high) in [(1180.0f32, 760.0f32), (860.0, 560.0)] {
+        for (x, y) in [(0.0f32, 0.0f32), (wide, 0.0), (0.0, high), (wide, high), (400.0, 250.0)] {
+            let a = film_at("on-top")
+            a.width = wide
+            a.height = high
+            a.watch[0].menu = .Film { x, y }
+            let w = film_scene(a)
+            let .Some(r) = w.rect_of(film_node(["menus", "panel"])) else { assert false; return }
+            assert r.x >= 6.0 && r.y >= 60.0 && r.x + r.w <= wide - 6.0 && r.y + r.h <= high - 6.0
+            if x == 400.0 { assert r.x == 400.0 && r.y == 250.0 }
+        }
+    }
+}
+
+test "in the menu the keys begin at what is chosen, and nothing is too near to something that is lit" {
+    assert film_at("on-top").likely() == [film_node(["menus", "panel", "on top"]).index(1)]
+    for size in [(1180.0f32, 760.0f32), (860.0, 560.0)] { assert crowded("on-top", size).is_empty() }
+}

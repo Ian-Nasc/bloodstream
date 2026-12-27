@@ -31,6 +31,9 @@ pub shareable extern service AppKit {
     @objc("screens") priv fn screens(c: mackit.base.Ref) -> mackit.base.Ref
     @objc("visibleFrame") priv fn usable(screen: mackit.base.Ref) -> Rect
     @objc("setCanHide:") priv fn can_hide(window: mackit.base.Ref, yes: u8)
+    @objc("setLevel:") priv fn lift(window: mackit.base.Ref, level: i64)
+    @objc("collectionBehavior") priv fn manner(window: mackit.base.Ref) -> u64
+    @objc("setCollectionBehavior:") priv fn behave(window: mackit.base.Ref, how: u64)
     @objc("setHasShadow:") priv fn shadowed(window: mackit.base.Ref, yes: u8)
     @objc("isMiniaturized") priv fn is_small(window: mackit.base.Ref) -> u8
     @objc("deminiaturize:") priv fn enlarge(window: mackit.base.Ref, from: Option<mackit.base.Ref>)
@@ -123,6 +126,19 @@ pub fn Watch.come_forward(w: Watch) needs { AppKit } {
     if AppKit.is_small(x) != 0 { AppKit.enlarge(x, .None) }
     AppKit.front(x, .None)
     AppKit.activate(AppKit.app(AppKit.c_app()), 1)
+}
+
+/// `NSFloatingWindowLevel`: over the windows of other apps, and under menus and the panels that ask something.
+priv const OVER_OTHERS: i64 = 3
+/// `NSWindowCollectionBehaviorManaged` and `NSWindowCollectionBehaviorParticipatesInCycle`. macOS takes a window over the others for a
+/// palette, which is not in Mission Control and is passed over by Command-`. This one is still the app's window.
+priv const STILL_A_WINDOW: u64 = 1 << 2 | 1 << 5
+
+/// Keeps the window over those of other apps, or lets it be one of them again. It stays in front then, until another one is clicked.
+pub fn Watch.stay_on_top(w: Watch, on: bool) needs { AppKit } {
+    let .Some(x) = w.window else { return }
+    if on { AppKit.behave(x, AppKit.manner(x) | STILL_A_WINDOW) }
+    AppKit.lift(x, if on { OVER_OTHERS } else { 0 })
 }
 
 // ---- the small window that floats

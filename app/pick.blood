@@ -99,6 +99,7 @@ pub fn App.likely(a: App) -> Vec<ui.Id> {
 priv fn App.likely_in_menu(a: App) -> Vec<ui.Id> {
     let w: view Watching = a.watch[0]
     match w.menu {
+        .Film { .. } => [menu_id().child("on top").index(bloodstream.core.ON_TOP.find_index({ t => t == a.settings.on_top }) ?? 0)]
         .Captions => {
             let list = menu_id().child("subtitles").child("list")
             let inside: Vec<u64> = match w.playable { .Some(p) => [c.number for c in p.captions], .None => [] }

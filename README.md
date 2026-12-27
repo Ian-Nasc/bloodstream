@@ -36,6 +36,7 @@ The first time it looks for televisions, macOS may ask whether Bloodstream may f
 This page describes the newest code. The download is version 0.1.7, and this came after it. To have it now, build it yourself.
 
 - **Faster jumps,** on a Mac and if you turn them on: a small copy of the film shows a picture at once, wherever you jump, until the good one is there.
+- **The window with a film stays over your other apps,** if you choose that with a right click on the film or in Settings.
 
 ### Linux
 
@@ -126,6 +127,8 @@ One thing before that: Bloodstream has no films of its own. It comes with a few 
 </p>
 
 Press **P**, and the film floats over all your apps, in every space, while you look for the next one or do something else. Drag it anywhere, and size it by any edge or corner. It has its subtitles and its own controls, and comes back to the same place the next day. You can close the large window, and the film plays on.
+
+Or let **the whole window stay on top** of your other apps, as large as it is and with all its controls. Right-click the film on a Mac, and choose **While it plays**, which lets go when you pause, or **While it is open**. **Settings** have the same choice.
 
 ### On your television
 

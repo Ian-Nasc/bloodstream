@@ -10,17 +10,34 @@ pub const MADE: u64 = 2000
 /// The menus stand on the bar's line, above the buttons.
 priv const MENU_ABOVE: f32 = 88.0
 
-/// The menu that is open: at the bottom right, over the buttons, or in the middle before the film plays.
+/// The one that a right click brings: how large it is, with its heading and three rows, and how far it stays from the window's edges. Above
+/// it is as much room as above the others, since the window is held there.
+priv const CLICK_W: f32 = 180.0
+priv const CLICK_H: f32 = 147.0
+priv const CLICK_EDGE: f32 = 10.0
+priv const CLICK_TOP: f32 = 64.0
+
+/// Its left and its top for a click at `x` and `y`: there, or as near as the whole of it can be seen.
+priv fn film_menu_at(x: f32, y: f32, room: (f32, f32)) -> (f32, f32) {
+    (std.num.max(std.num.min(x, room.0 - CLICK_W - 12.0 - CLICK_EDGE), CLICK_EDGE), std.num.max(std.num.min(y, room.1 - CLICK_H - CLICK_EDGE), CLICK_TOP))
+}
+
+/// The menu that is open: at the bottom right, over the buttons, or in the middle before the film plays, or where the right click was.
 priv fn draw_menu(a: App, w: Watching, mut v: ui.View<Msg>) {
     let over = w.stage is .Playing | .Casting
     let place = ui.Insets { left: SIDE, top: 64.0, right: if over { SIDE - AROUND } else { SIDE }, bottom: if over { MENU_ABOVE } else { 40.0 } }
-    v.col("menus", ui.Box { h: .Fill, align: if over { .End } else { .Center }, justify: if over { .End } else { .Center }, pad: place }) { mut v =>
+    let box = match w.menu {
+        .Film { x, y } => { let (left, top) = film_menu_at(x, y, (a.width, a.height)); ui.Box { h: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } } }
+        _ => ui.Box { h: .Fill, align: if over { .End } else { .Center }, justify: if over { .End } else { .Center }, pad: place }
+    }
+    v.col("menus", box) { mut v =>
         // Over everything, words too, and with what lies under it blurred.
         let panel = v.style(ui.Style { bg: .Some(CINEMA.back.with_alpha(if a.is_clear() { 0.9 } else { 0.72 })), overlay: true, blocks_input: false, frost: 1.0, radius: 14.0, border_w: 1.0, border: .Some(CINEMA.line), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5, fade_enter: true, fade_exit: true, clip_children: true })
         v.row("panel", ui.Box { w: .Hug, gap: 6.0, pad: ui.Insets.all(6.0), style: panel }) { mut v =>
             // A press on the panel between its rows only keeps the controls there, and does not reach the film below.
             v.on_click(.Moved)
             match w.menu {
+                .Film { .. } => on_top_menu(a, mut v)
                 .Captions => captions_menu(a, w, mut v)
                 .Cast => cast_menu(a, w, mut v)
                 .Quality => quality_menu(a, mut v)
@@ -35,6 +52,8 @@ priv fn draw_menu(a: App, w: Watching, mut v: ui.View<Msg>) {
 priv fn menu_width(a: App, w: Watching) -> f32 {
     let sounds = match w.playable { .Some(p) => p.sounds.len(), .None => 0 }
     let inner = match w.menu {
+        // It is where the click was, and goes with the next press.
+        .Film { .. } => return 0.0
         .Captions => if sounds > 1 || a.in_stereo() is .Some(_) { 2.0 * MENU_W - 24.0 } else { MENU_W }
         .Cast => CAST_W
         .Quality => MENU_W
@@ -95,6 +114,15 @@ priv fn choice_words(c: bloodstream.relay.Choice) -> (str, str) {
     let kind = if c.pictures { "Pictures" } else { c.kind.clone() }
     let detail = if c.forced { if c.name.is_empty() { "Forced" } else { "${c.name} · Forced" } } else if c.name.is_empty() { kind } else { c.name.clone() }
     (language_name(c.language), detail)
+}
+
+// ---- over other apps
+
+priv fn on_top_menu(a: App, mut v: ui.View<Msg>) {
+    v.col("on top", ui.Box { w: .Fixed { pt: CLICK_W }, gap: 1.0 }) { mut v =>
+        menu_heading(mut v, "heading", "Stay on top")
+        for i in 0..bloodstream.core.ON_TOP.len() { let t = bloodstream.core.ON_TOP[i]; choice(mut v, i, (t.word(), ""), t == a.settings.on_top, a.cinema(), .Choose { which: .OnTop, word: t.word() }) }
+    }
 }
 
 // ---- televisions

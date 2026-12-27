@@ -98,9 +98,9 @@ pub enum Stage {
 @derive(Copy, Eq)
 pub enum Captions { Off, Inside(u64), Outside(u64), Made(bloodstream.words.Task) }
 
-/// What lies open over the film: subtitles and sound, the televisions, or the other sources.
+/// What lies open over the film: subtitles and sound, the televisions, the other sources, or what a right click brings, and where that was.
 @derive(Copy, Eq)
-pub enum Menu { Closed, Captions, Cast, Quality, Sources }
+pub enum Menu { Closed, Captions, Cast, Quality, Sources, Film { x: f32, y: f32 } }
 
 /// What is being watched.
 pub struct Watching {

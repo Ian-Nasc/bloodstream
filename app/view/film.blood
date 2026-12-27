@@ -67,8 +67,22 @@ priv fn draw_screen(a: App, w: Watching, mut v: ui.View<Msg>) {
         let slot = ui.ExternalSlot.new(FILM_SLOT)
         if w.stage is .Playing && w.picture is .Some(shape) && slot is .Some(s) { v.image("frame", fit(shape, (a.width, a.height)), ui.ImageId.external(s)) } else { draw_backdrop(a, w, mut v) }
     }
-    // The first press of the two paused it, and letting go of the second plays it again.
-    if live { v.on_input { move e => match e.kind { .Down { clicks, .. } => if clicks == 2 && !w.dragged { .Send(.Full) } else { .Pass }, .Up { .. } => .Send(.PlayPause), _ => .Pass } } }
+    if live { v.on_input { move e => film_touch(e, a, w) } }
+}
+
+/// What the buttons of the mouse do to the film, beside the plain press. A click with Control is a right click, as everywhere on a Mac.
+priv fn film_touch(e: ui.InputEvent, a: App, w: Watching) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { button, .. } if a.offers_on_top() && (button == .Right || button == .Left && e.mods.ctrl) => {
+            // Asking for the menu that is open closes it, and letting go would be a press on the film then.
+            let there = Menu.Film { x: e.x, y: e.y }
+            if w.menu == there { .Take } else { .Send(.OpenMenu(there)) }
+        }
+        .Down { button, clicks } => if button == .Left && clicks == 2 && !w.dragged { .Send(.Full) } else { .Pass }
+        // The first press of the two paused it, and letting go of the second plays it again. The one that brought the menu is no press.
+        .Up { .. } => if w.menu == .Closed { .Send(.PlayPause) } else { .Take }
+        _ => .Pass
+    }
 }
 
 /// What a press on the film does: it plays or pauses, or closes the menu that is open.

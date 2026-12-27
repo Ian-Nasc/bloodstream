@@ -21,6 +21,7 @@ pub struct Manner {
     pub screen: Screen = .Here
     pub goes_on: bool = true
     pub skips: Skips = .Ask
+    pub on_top: OnTop = .Never
     pub look: Look = .Dark
     pub density: Density = .Cozy
     pub letters: Letters = .Medium
@@ -50,7 +51,7 @@ priv const LONGEST: u64 = 4000
 
 /// What goes into the file. What is kept for a trip stays, since its films do, and so does how fast the line here is.
 pub fn Carried.of(l: Library, s: Settings) -> Carried {
-    let settings = Manner { quality: s.quality, size: s.size, subtitles: s.subtitles.clone(), speech: s.speech.clone(), screen: s.screen, goes_on: s.goes_on, skips: s.skips, look: s.look, density: s.density, letters: s.letters, room: s.room, addons: s.addons.clone() }
+    let settings = Manner { quality: s.quality, size: s.size, subtitles: s.subtitles.clone(), speech: s.speech.clone(), screen: s.screen, goes_on: s.goes_on, skips: s.skips, on_top: s.on_top, look: s.look, density: s.density, letters: s.letters, room: s.room, addons: s.addons.clone() }
     Carried { bloodstream: CARRIED, library: Library { entries: l.entries.clone() }, settings }
 }
 
@@ -150,6 +151,7 @@ pub fn Settings.join(mut s: Settings, other: Manner) -> u64 {
     if s.screen == first.screen { s.screen = other.screen }
     if s.goes_on == first.goes_on { s.goes_on = other.goes_on }
     if s.skips == first.skips { s.skips = other.skips }
+    if s.on_top == first.on_top { s.on_top = other.on_top }
     if s.look == first.look { s.look = other.look }
     if s.density == first.density { s.density = other.density }
     if s.letters == first.letters { s.letters = other.letters }

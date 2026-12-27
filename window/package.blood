@@ -13,7 +13,7 @@ Package {
             "addSubview:positioned:relativeTo:", "arrowCursor", "beginActivityWithOptions:reason:", "blackColor", "blood_mac_nswindow", "bloodstream_window_*", "bounds", "contentView", "convertRect:toView:"
             "defaultCenter", "deminiaturize:", "endActivity:", "frame", "frameResizeCursorFromPosition:inDirections:", "initWithFrame:", "isKindOfClass:", "isMiniaturized", "isReadyForDisplay", "layer"
             "makeKeyAndOrderFront:", "mouseLocation", "playerLayerWithPlayer:", "processInfo", "removeFromSuperview", "screens", "set", "setAutoresizingMask:", "setBackgroundColor:"
-            "setCanHide:", "setCornerRadius:", "setHasShadow:", "setLayer:", "setMasksToBounds:", "setPlayer:", "setWantsLayer:"
+            "collectionBehavior", "setCanHide:", "setCollectionBehavior:", "setCornerRadius:", "setHasShadow:", "setLayer:", "setLevel:", "setMasksToBounds:", "setPlayer:", "setWantsLayer:"
             "sharedApplication", "subviews", "visibleFrame"
             "URL", "instancesRespondToSelector:", "openPanel", "path", "runModal", "savePanel", "setMessage:", "setNameFieldStringValue:", "setPrompt:"
             "isKeyWindow", "name", "postNotificationName:object:", "removeObserver:", "setHiddenUntilMouseMoves:", "standardWindowButton:", "styleMask"

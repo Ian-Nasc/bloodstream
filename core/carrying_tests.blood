@@ -93,10 +93,10 @@ test "settings that somebody changed here stay, the others are taken, and add-on
     let s = Settings { quality: .P720 }
     s.addons[1].on = true
     let count = s.addons.len()
-    let theirs = Settings { quality: .P2160, look: .Light, subtitles: "swe", letters: .Large }
+    let theirs = Settings { quality: .P2160, look: .Light, subtitles: "swe", letters: .Large, on_top: .Playing }
     theirs.addons.push(Addon { base: "https://more.example/KEY", name: "More", streams: true, on: false })
     let c = Carried.of(Library {}, theirs)
-    assert s.join(c.settings) == 1
+    assert s.join(c.settings) == 1 && s.on_top == .Playing
     assert s.quality == .P720 && s.look == .Light && s.subtitles == "swe" && s.letters == .Large && s.addons.len() == count + 1 && s.addons[1].on && !s.addons[count].on && s.addons[count].base == "https://more.example/KEY"
     // What nobody could have typed is no address.
     let bad = Manner { addons: [Addon { base: "file:///etc/passwd" }, Addon { base: "https://a b" }, Addon { base: "" }, Addon { base: "https://x.example/" }], room: 0, speech: "" }

@@ -53,6 +53,8 @@ pub struct Screen {
     priv journey: bloodstream.window.Journey = bloodstream.window.Journey.from(bloodstream.window.News {})
     /// The pointer was put away, and has not been wanted since.
     priv pointer_away: bool = false
+    /// The window was put over those of other apps.
+    priv on_top: bool = false
     /// The film on a layer of its own, in the window that shows it, and the last picture that went through the ui instead, and where.
     priv films: bloodstream.window.Films = bloodstream.window.Films.none()
     /// Hears the media keys, Control Center and the menu, and what macOS was told of the film last, and when.
@@ -334,6 +336,9 @@ priv fn tend_window(mut a: App, mut r: ui.app.Runner<Win, Msg>, mut screen: Scre
     a.whole = !(news.stand is .Window)
     let next = screen.journey.step(a.full, news)
     if next.wanted != a.full { a.fill_screen(next.wanted) }
+    // Before it goes anywhere. macOS hears of it only when it is another wish than the last, which a film has a few times an evening.
+    let on_top = a.stays_on_top()
+    if on_top != screen.on_top { w.stay_on_top(on_top); screen.on_top = on_top }
     if next.ask && ui.WindowHost.toggle_fullscreen(handle) == 0 { a.fill_screen(screen.journey.refused()) }
     if news.stand is .Entering | .Whole { a.lights = .None } else if w.lights() is .Some(at) { a.lights = .Some(at) }
     // Once is enough: macOS shows it again as soon as it is moved.

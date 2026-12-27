@@ -202,9 +202,10 @@ priv fn rehearse_act(mut a: App, mut r: ui.app.Runner<Win, Msg>, s: Script, step
             .Waiting
         }
         "down" | "up" => {
-            // The button of the mouse, where the pointer is.
+            // The button of the mouse, where the pointer is: the left one, or `down:right`, as the ui counts them.
+            let button: u32 = if rest == "right" { 1 << 16 } else { 0 }
             let kind = if word == "down" { ui.engine.EV_DOWN } else { ui.engine.EV_UP }
-            if first { let _ = r.with_window(Win.Main) { mut w => let _ = w.post_event(kind, 0, (a.pointer_x * 16.0).to_i32(), (a.pointer_y * 16.0).to_i32()) } }
+            if first { let _ = r.with_window(Win.Main) { mut w => let _ = w.post_event(kind, button, (a.pointer_x * 16.0).to_i32(), (a.pointer_y * 16.0).to_i32()) } }
             if waited < 200_000_000 { .Waiting } else { .Happened(describe_watch(a)) }
         }
         "live" => {

@@ -20,6 +20,8 @@ pub fn with_command(key: str) -> str { if std.os.target() is .MacOs { "⌘$key" 
 pub struct Can {
     /// Play in a small window over other apps.
     pub float: bool = true
+    /// Keep the window with the film over other apps.
+    pub stay: bool = true
     /// Send a film to a television.
     pub cast: bool = true
     /// Send one to an Apple TV, or to a television with AirPlay, for which only macOS has the way.
@@ -35,7 +37,7 @@ pub struct Can {
 /// What it can do here. `desktop` is what `XDG_CURRENT_DESKTOP` says on Linux. A program cannot keep its own window over the others there, so
 /// a film floats only where the desktop does that for it: on Hyprland, whose rules for small windows of films, such as Omarchy's, go by
 /// the name of the window.
-pub fn Can.here(desktop: str) -> Can { if std.os.target() is .MacOs { Can {} } else { Can { float: std.text.lower(desktop).contains("hyprland"), airplay: false, iina: false, paint: false, pair: false } } }
+pub fn Can.here(desktop: str) -> Can { if std.os.target() is .MacOs { Can {} } else { Can { float: std.text.lower(desktop).contains("hyprland"), stay: false, airplay: false, iina: false, paint: false, pair: false } } }
 
 /// What the small window is called where the desktop knows it by its name, which is what browsers call theirs.
 pub const FLOATS_AS: str = "Picture in picture"

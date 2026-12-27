@@ -1,0 +1,20 @@
+/// The window with the film stays over other apps, so that somebody can do something else and still see it. It is the same window, with
+/// all that is in it: the small one of picture in picture is another matter, and is over everything by itself.
+namespace bloodstream
+
+/// Whether the window has to be over the others now. Only for a film that one can see in it: a page never covers what somebody works
+/// on, nor does a film that plays on a television. One that is on its way counts as playing, so the window stays where it is between two
+/// episodes. A window that fills the screen has nothing beside it, and macOS wants a plain one for the way there and back.
+pub fn App.stays_on_top(a: App) -> bool {
+    if a.settings.on_top == .Never || !a.can.stay || !a.shows_film() || a.is_casting() || a.full || a.whole { return false }
+    a.settings.on_top == .Open || !a.watch[0].paused && a.watch[0].stage is .Finding | .Opening | .Playing
+}
+
+/// Whether a right click on the film has something to offer.
+pub fn App.offers_on_top(a: App) -> bool { a.can.stay && a.shows_film() && a.watch[0].stage is .Playing }
+
+/// In Settings, or in the menu over the film, which has done its work then.
+pub fn App.choose_on_top(mut a: App, word: str) {
+    a.settings.on_top = bloodstream.core.OnTop.named(word)
+    if a.is_watching() && a.watch[0].menu is .Film { .. } { a.watch[0].menu = .Closed }
+}

@@ -31,6 +31,20 @@ pub fn Letters.named(word: str) -> Letters {
 @derive(Copy, Eq, Show, std.Json)
 pub enum Skips { Ask, ByItself, Never }
 
+/// When the window stays over other apps: never, for as long as the film in it plays, or for as long as it is there.
+@derive(Copy, Eq, Show, std.Json)
+pub enum OnTop { Never, Playing, Open }
+
+pub const ON_TOP: [OnTop; 3] = [.Never, .Playing, .Open]
+
+pub fn OnTop.word(t: OnTop) -> str { match t { .Never => "Never", .Playing => "While it plays", .Open => "While it is open" } }
+
+/// The one that `word` names. `Never` for one that nobody knows.
+pub fn OnTop.named(word: str) -> OnTop {
+    for t in ON_TOP { if t.word() == word { return t } }
+    .Never
+}
+
 /// Where the small window was, from the lower left of the first display, and how wide.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Place { pub x: f64, pub y: f64, pub w: f64 }
@@ -62,6 +76,7 @@ pub struct Settings {
     /// The next episode plays by itself when one ends.
     pub goes_on: bool = true
     pub skips: Skips = .Ask
+    pub on_top: OnTop = .Never
     /// A light release of a film is fetched beside the good one, and seen until that is there: see `light.blood`.
     pub faster: bool = false
     /// How loud, from 0 to 1, and where the film floated. They stay as they were left.
