@@ -54,6 +54,21 @@ test "a release whose file says the wrong speed is heard to run a thousandth fas
     }
 }
 
+test "to try all places at once finds the same as to try them one by one, also where one sound ends" {
+    let (a, b) = (scene(31, 5_000), scene(32, 9_000))
+    for i in 0..5_000u64 { b[i + 1_234] += a[i] * 0.7 }
+    let w = Waves.of(1_000 + 3_001)
+    assert w.size == 4_096
+    // The last of them reaches beyond the end of the second.
+    for (part, places) in [((0u64, 1_000u64), (0i64, 3_001u64)), ((2_000, 1_000), (-500, 3_001)), ((4_000, 1_000), (3_000, 3_001)), ((0, 1_000), (-2_000, 3_001))] {
+        let (fast, slow) = (slide(a, b, part, places, w), slide(a, b, part, places, Waves.none()))
+        assert fast.len() == slow.len()
+        for i in 0..slow.len() { assert (fast[i].0 - slow[i].0).abs() < 0.0005 && fast[i].1 == slow[i].1 && fast[i].2 == slow[i].2 }
+    }
+    assert w.together([], a).is_empty() && w.together(b, a).is_empty() && w.together(a[0..10], scene(1, 4_097)).is_empty()
+    assert Waves.of(0).together([2.0], [3.0]) == [6.0]
+}
+
 /// A sound at a place between two of its samples.
 priv fn between(x: [f32], at: f64) -> f32 {
     let i = at.to_u64()

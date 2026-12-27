@@ -41,6 +41,17 @@ test "the television is asked about once while the last question is out, and wha
         let again: u64 = 0
         while l.status.try_recv() is .Ok(_) { again += 1 }
         assert again == 1
+        // A film can come from two torrents. Both are asked about at once, and nothing more until both have answered.
+        h.asked()
+        let both: [Job; 2] = [.Status { hash: "good", try_number: 0 }, .Status { hash: "light", try_number: 0 }]
+        for _ in 0..3u64 { l.hand_out(both.to_vec(), h) }
+        let said: Vec<str> = []
+        while l.status.try_recv() is .Ok(j) { if j is .Status { hash, .. } { said.push(hash.clone()) } }
+        assert said == ["good", "light"]
+        h.asked()
+        assert !h.may_ask()
+        h.asked()
+        assert h.may_ask()
         h.release()
         l.close()
     }

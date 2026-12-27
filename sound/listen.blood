@@ -64,13 +64,15 @@ pub fn compare(a: [f32], b: [f32], reach: u64, speeds: [f64]) -> Likeness {
     if loud_a < FAINT || level_of(b) < FAINT { return .Unsaid }
     let (small_a, small_b) = (thinned(a), thinned(b))
     // How each piece goes with every place, only once for all speeds.
-    let coarse = [slide(small_a, small_b, (n * piece / COARSE, piece / COARSE), (0, reach * 2 / COARSE + 1)) for n in 0..PIECES]
+    let places = reach * 2 / COARSE + 1
+    let (waves, one_by_one) = (Waves.of(piece / COARSE + places), Waves.none())
+    let coarse = [slide(small_a, small_b, (n * piece / COARSE, piece / COARSE), (0, places), waves) for n in 0..PIECES]
     let found: Vec<(f64, f64, u64)> = []
     for speed in speeds {
         let steps: Vec<i64> = [((speed - 1.0) * (n.to_f64() + 0.5) * piece.to_f64()).round().to_i64() for n in 0..PIECES]
         let near = best_of(coarse, [s / COARSE.to_i64() for s in steps]) ?? continue
         let from = (near.0 * COARSE).saturating_sub(COARSE * 2)
-        let fine = [slide(a, b, (n * piece, piece), (from.to_i64() + steps[n], COARSE * 4 + 1)) for n in 0..PIECES]
+        let fine = [slide(a, b, (n * piece, piece), (from.to_i64() + steps[n], COARSE * 4 + 1), one_by_one) for n in 0..PIECES]
         let best = best_of(fine, [0i64 for _ in 0..PIECES]) ?? continue
         found.push((best.1, speed, from + best.0))
     }
@@ -98,8 +100,11 @@ priv fn thinned(x: [f32]) -> Vec<f32> {
 
 /// How a piece of `a`, from `part.0` on and `part.1` long, goes with `b` at so many places, one after the other: `places.1` of them, from
 /// `places.0` on after where the piece is in `a`. For each the sum of what they have in common, and how much there is of each. Nothing of
-/// `b` is there before it begins and after it ends.
-priv fn slide(a: [f32], b: [f32], part: (u64, u64), places: (i64, u64)) -> Vec<(f64, f64, f64)> {
+/// `b` is there before it begins and after it ends. With `waves` all places are tried at once, which is worth it for many, and with none of them one by one.
+fn slide(a: [f32], b: [f32], part: (u64, u64), places: (i64, u64), waves: Waves) -> Vec<(f64, f64, f64)> {
+    let first = part.0.to_i64() + places.0
+    let sums: Vec<f64> = []
+    if waves.size > 0 && first >= 0 && first.to_u64() < b.len() { sums = waves.together(a[part.0..part.0 + part.1], b[first.to_u64()..std.num.min(first.to_u64() + part.1 + places.1 - 1, b.len())]) }
     let own: f64 = 0.0
     for i in part.0..part.0 + part.1 { own += a[i].to_f64() * a[i].to_f64() }
     let out: Vec<(f64, f64, f64)> = Vec.with_capacity(places.1)
@@ -114,9 +119,12 @@ priv fn slide(a: [f32], b: [f32], part: (u64, u64), places: (i64, u64)) -> Vec<(
             for i in from..from + part.1 { power += b[i].to_f64() * b[i].to_f64() }
         }
         last = .Some(from)
-        let sum: f32 = 0.0
-        for i in 0..part.1 { sum += a[part.0 + i] * b[from + i] }
-        out.push((sum.to_f64(), own, std.f64.max(power, 0.0)))
+        let sum: f64 = if n < sums.len() { sums[n] } else {
+            let slow: f32 = 0.0
+            for i in 0..part.1 { slow += a[part.0 + i] * b[from + i] }
+            slow.to_f64()
+        }
+        out.push((sum, own, std.f64.max(power, 0.0)))
     }
     out
 }
