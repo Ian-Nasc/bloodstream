@@ -1,4 +1,4 @@
 /// Which version of Bloodstream this is. It says so only here: `scripts/bundle` reads it from this file, so the line keeps its shape.
 namespace bloodstream.core
 
-pub const VERSION: str = "0.1.6"
+pub const VERSION: str = "0.1.7"
