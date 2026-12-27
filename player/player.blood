@@ -98,6 +98,13 @@ pub fn Player.seek(mut p: Player, to: f64) needs { Native } { if std.os.target()
 /// Shows what is at `to` seconds while somebody holds the bar there, and does not play until `seek` says where they let go.
 pub fn Player.look(mut p: Player, to: f64) needs { Native } { if std.os.target() is .MacOs { if p.pair.is_empty() { p.mac[0].look(to) } else { p.head_both(to, true) } } else { p.mpv[0].head_for(to, true) } }
 
+/// The sizes of the picture that are inside the address, if there are several to choose from. It says them once, when it knows them. On
+/// Linux nobody asks mpv yet.
+pub fn Player.sizes(mut p: Player) -> Option<Vec<(u64, u64)>> needs { Native } { if std.os.target() is .MacOs { p.mac[0].sizes() } else { .None } }
+
+/// Takes no larger picture than `size` from now on, or any.
+pub fn Player.limit(mut p: Player, size: Option<(u64, u64)>) needs { Native } { if std.os.target() is .MacOs { p.mac[0].limit(size) } }
+
 /// Whether it is on its way to another place, and no picture of that is there yet.
 pub fn Player.is_going(p: Player) -> bool { if std.os.target() is .MacOs { p.mac[0].is_going() || !p.pair.is_empty() && p.pair[0].race is .Some(_) } else { p.mpv[0].is_going() } }
 

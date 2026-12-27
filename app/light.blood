@@ -37,10 +37,13 @@ priv fn App.may_have_light(a: App) -> bool {
     a.settings.faster && a.can.pair && a.settings.screen == .Here && !w.is_live() && w.there is .None && !(w.air is .There) && a.kept_source(w.video) is .None
 }
 
-/// Looks for a light release to go with `source`, and has it fetched too.
-pub fn App.begin_light(mut a: App, source: bloodstream.core.Source) {
-    if !a.is_watching() || !a.may_have_light() { return }
+/// Looks for a light release to go with the source that opens, and has it fetched too. A source that is known from last time opens before
+/// every add-on has answered, so it is looked for once more with each answer.
+pub fn App.look_for_light(mut a: App) {
+    if !a.is_watching() || !a.watch[0].seeks_light || !(a.watch[0].stage is .Opening | .Playing) || !a.may_have_light() { return }
+    let .Some(source) = a.watch[0].source.clone() else { return }
     let .Some(s) = a.wants().light_for(source, a.watch[0].sources) else { return }
+    a.watch[0].seeks_light = false
     a.watch[0].light = [Light { source: s.clone() }]
     a.jobs.push(.OpenLight { source: s, language: a.wants_sound(), try_number: a.watch[0].try_number })
 }
@@ -58,6 +61,8 @@ pub fn App.light_hash(a: App) -> str { if a.is_watching() && a.watch[0].light.le
 pub fn App.take_light(mut a: App, try_number: u64, file: u32, film: Result<bloodstream.relay.Playable, bloodstream.relay.Trouble>) {
     if !a.is_watching() || a.watch[0].try_number != try_number || a.watch[0].light.is_empty() || !(a.watch[0].light[0].part is .Coming) { return }
     let .Ok(p) = film else { a.watch[0].light = []; return }
+    // It would be the first thing that somebody sees, and nothing moves in it.
+    if p.still { a.watch[0].light = []; return }
     a.watch[0].light[0].file = file
     a.watch[0].light[0].film = .Some(p.clone())
     if a.watch[0].stage is .Opening {
@@ -84,22 +89,26 @@ priv fn are_apart(a: str, b: str) -> bool {
 /// The good release is there, or will not come, while the light one is seen.
 pub fn App.take_good(mut a: App, file: u32, film: Result<bloodstream.relay.Playable, bloodstream.relay.Trouble>) {
     match film {
+        .Ok(p) if p.still && !a.watch[0].by_hand => a.next_good()
         .Ok(p) => { a.watch[0].good = .Some((file, p.clone())); if a.watch[0].stage is .Playing { a.compare_both() } }
         .Err(_) => a.next_good()
     }
 }
 
-/// Another good release, while the light one goes on. When there is none left, the light one is the film.
+/// Another good release, while the light one goes on. When there is none left, the light one is the film. Whoever changed the quality gets
+/// back what played before that, as they do without a light one.
 priv fn App.next_good(mut a: App) {
     let failed = match a.watch[0].source { .Some(s) => s.key(), .None => "" }
     a.watch[0].failed.push(failed)
     a.watch[0].good = .None
     a.watch[0].torrent = .None
+    a.watch[0].by_hand = false
+    if a.go_back_to_playing() { return }
     let light = a.watch[0].light[0].source.clone()
     let wants = a.wants()
-    let all = a.watch[0].sources.clone()
+    let all = [s.clone() for s in a.watch[0].sources if s.hash != light.hash]
     wants.rank(mut all)
-    let next = all.find_index({ s => s.hash != light.hash && !wants.failed.contains(s.key()) && s.facts.plays_here() })
+    let next = a.which_source(all, (a.watch[0].title.id.clone(), a.watch[0].video.clone()), wants.failed)
     a.tries += 1
     a.watch[0].try_number = a.tries
     a.watch[0].since = a.now
@@ -113,6 +122,7 @@ priv fn App.next_good(mut a: App) {
     }
     a.watch[0].source = .Some(light)
     a.watch[0].light = []
+    a.watch[0].stands_in = true
     a.tell("The better sources didn’t play, so this is a smaller one.")
 }
 

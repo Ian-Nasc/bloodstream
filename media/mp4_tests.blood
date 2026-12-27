@@ -91,3 +91,19 @@ test "a damaged MP4 is refused, or read as far as it makes sense, and never ends
     // Most of the damage hits what is not needed to read it.
     assert wrong == 0 && good > 1000
 }
+
+/// So many seconds of pictures at 25 a second, a whole one every ten seconds, as large as `size` says for each by its number.
+priv fn long_film(seconds: u32, size: (u32) -> u32) -> Vec<u8> {
+    let picture = boxed("avc1", joined([words([0, 1, 0, 0, 0, 0]), words([(1280 << 16) | 720]), Vec.filled(50, 0), boxed("avcC", [1, 100, 0, 40, 255, 225, 0, 0, 0, 0, 0, 0, 0])]))
+    let count = seconds * 25
+    let (sizes, keys): (Vec<u32>, Vec<u32>) = ([0, 0, count], [0, seconds / 10])
+    for i in 0..count { sizes.push(size(i)); if i % 250 == 0 { keys.push(i + 1) } }
+    let one = trak(1, 12_800, ("vide", picture), [], joined([boxed("stts", words([0, 1, count, 512])), boxed("stss", words(keys)), boxed("stsc", words([0, 1, 1, count, 1])), boxed("stsz", words(sizes)), boxed("stco", words([0, 1, 1000]))]))
+    boxed("moov", joined([boxed("mvhd", words([0, 0, 0, 1000, seconds * 1000, 0, 0, 0])), one]))
+}
+
+test "an MP4 that is one still picture is found out, and a film is not" {
+    assert is_still_mp4(long_film(600, { i => if i % 250 == 0 { 90_000 } else { 39_700 } }))
+    assert !is_still_mp4(long_film(600, { i => if i % 250 == 0 { 90_000 } else { 2_000 + i * 7919 % 30_011 + i / 700 * 900 } }))
+    assert !is_still_mp4(small_film())
+}

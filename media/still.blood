@@ -1,0 +1,31 @@
+/// Tells a film from a still picture that was made as long as one. Somebody hands such files out under the name of a new episode, and makes
+/// them as large as a real one. They play without an error, and nothing moves.
+namespace bloodstream.media
+
+/// With fewer parts than this nothing is said, since a few can be alike by chance.
+priv const FEWEST: u64 = 20
+
+/// Whether `parts`, of which each has so many bytes, are all of one size, second for second. The parts of a real film never are: a face
+/// takes less than a crowd, and even one that was made for a steady line differs by some hundredths. In the file that this was learned from
+/// they differ by two in a million.
+pub fn is_still(parts: [Part], bytes: [u64]) -> bool {
+    let n = std.num.min(parts.len(), bytes.len())
+    if n < FEWEST + 2 { return false }
+    // The first has more to say than the others, and the last ends anywhere.
+    let rates: Vec<u64> = [bytes[i].saturating_mul(1_000_000) / parts[i].length for i in 1..n - 1 if parts[i].length > 0]
+    if rates.len() < FEWEST { return false }
+    let sorted = rates.clone()
+    sorted.sort()
+    let middle = sorted[sorted.len() / 2]
+    if middle == 0 { return false }
+    let alike = rates.filter({ r => (if r > middle { r - middle } else { middle - r }) <= middle / 1000 }).len()
+    // One in twenty may be odd, such as where the picture has a title at the beginning.
+    alike * 20 >= rates.len() * 19
+}
+
+/// The same of an MP4, whose `moov` box `bytes` begin with.
+pub fn is_still_mp4(bytes: [u8]) -> bool {
+    let .Some(m) = Mp4.read(bytes) else { return false }
+    let parts = m.header.parts()
+    is_still(parts, m.picture_bytes(parts))
+}

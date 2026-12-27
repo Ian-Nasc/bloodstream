@@ -78,13 +78,13 @@ pub fn sample(name: str) -> Option<App> {
         "many" => {
             a.open_sample(film)
             a.desk[0].sources = many_sources()
-            let wants = bloodstream.core.Wants { quality: a.settings.quality, speech: a.settings.speech.clone(), order: [x.name.clone() for x in a.settings.addons] }
+            let wants = bloodstream.core.Wants { quality: a.settings.quality, size: a.settings.size, speech: a.settings.speech.clone(), order: [x.name.clone() for x in a.settings.addons] }
             wants.rank(mut a.desk[0].sources)
             a.desk[0].listing = true
         }
         "show" => a.open_sample(show)
         "show-waiting" => { a.open_sample(show); a.sample_waiting() }
-        "finding" | "opening" | "playing" | "captions" | "captions-made" | "cast" | "cast-none" | "casting" | "airplay" | "surround" | "failed" => a.watch_sample(film, name)
+        "finding" | "opening" | "playing" | "captions" | "captions-made" | "cast" | "cast-none" | "quality" | "casting" | "airplay" | "surround" | "failed" => a.watch_sample(film, name)
         // After it: a film, and an episode that another one could follow.
         "over" | "over-show" => { a.watch_sample(if name == "over" { film } else { show }, name); if name == "over-show" { a.watch[0].video = "${show.id}:1:2"; a.watch[0].label = "S1 E2" }; a.watch[0].stage = .Over; a.watch[0].said = "" }
         // Right after a far jump.
@@ -181,6 +181,7 @@ priv fn App.watch_sample(mut a: App, t: bloodstream.core.Title, name: str) {
         w.lines = [bloodstream.media.Line { from: 2398.0, to: 2402.0, text: "They’re coming to get you, Barbara." }]
     }
     if name == "cast" { w.menu = .Cast }
+    if name == "quality" { w.menu = .Quality }
     if name == "cast-none" { w.menu = .Cast; w.devices = []; w.air = .Waiting(a.now) }
     // Its own sound goes there, and the menu offers the other way.
     if name == "surround" { w.menu = .Captions; if w.playable is .Some(p) { w.playable = .Some(bloodstream.relay.Playable { sound: 5, ..p.clone() }) }; w.surround = Surround { taken: bloodstream.relay.Taken { offered: true, parts: 9 } } }

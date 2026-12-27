@@ -53,18 +53,38 @@ priv fn is_stalled(a: App, w: Watching) -> bool { w.stage is .Playing && w.stall
 /// macOS shows the film on a layer under this, so its place stays clear.
 pub fn App.is_clear(a: App) -> bool { a.on_plane && a.shows_film() && a.watch[0].stage is .Playing && a.watch[0].picture is .Some(_) }
 
+/// So far the pointer may go between pressing and letting go, in points, and it is still a press: no hand is quite still. The ui allows
+/// as much between the two presses of a double one.
+priv const SHAKE: f32 = 4.0
+
 /// The film itself, as large as it fits; or, until there is one, its picture dimmed. Pressing it plays or pauses, and pressing it
-/// twice is full screen.
+/// twice is full screen. Dragging over it does nothing.
 priv fn draw_screen(a: App, w: Watching, mut v: ui.View<Msg>) {
     let live = w.stage is .Playing | .Casting
     v.col("screen", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        if live { v.on_click(if w.menu == .Closed { Msg.PlayPause } else { .OpenMenu(w.menu) }) }
+        if live { v.on_click(film_press(w)); v.on_drag { ev => film_drag(ev, w) } }
         if a.is_clear() || w.stage is .Over { return }
         let slot = ui.ExternalSlot.new(FILM_SLOT)
         if w.stage is .Playing && w.picture is .Some(shape) && slot is .Some(s) { v.image("frame", fit(shape, (a.width, a.height)), ui.ImageId.external(s)) } else { draw_backdrop(a, w, mut v) }
     }
     // The first press of the two paused it, and letting go of the second plays it again.
-    if live { v.on_input { move e => match e.kind { .Down { clicks, .. } => if clicks == 2 { .Send(.Full) } else { .Pass }, .Up { .. } => .Send(.PlayPause), _ => .Pass } } }
+    if live { v.on_input { move e => match e.kind { .Down { clicks, .. } => if clicks == 2 && !w.dragged { .Send(.Full) } else { .Pass }, .Up { .. } => .Send(.PlayPause), _ => .Pass } } }
+}
+
+/// What a press on the film does: it plays or pauses, or closes the menu that is open.
+priv fn film_press(w: Watching) -> Msg { if w.menu == .Closed { .PlayPause } else { .OpenMenu(w.menu) } }
+
+/// The ui takes every letting go on the film for a press, however far the pointer went, and the film is as large as the window. So this
+/// tells the two apart. Once the pointer has gone away it stays a drag, also when it comes back.
+priv fn film_drag(ev: ui.DragEvent, w: Watching) -> Option<Msg> {
+    let far = ev.dx * ev.dx + ev.dy * ev.dy > SHAKE * SHAKE
+    match ev.kind {
+        .Start => if w.dragged { .Some(.Dragged(false)) } else { .None }
+        .Move => if far && !w.dragged { .Some(.Dragged(true)) } else { .None }
+        // A quick one can end before it was seen to move, and the next press is no second one of two then either.
+        .End => if w.dragged { .None } else if far { .Some(.Dragged(true)) } else { .Some(film_press(w)) }
+        .Cancel => .None
+    }
 }
 
 /// The size of a picture of `shape` that fills as much of `room` as it can.
@@ -325,7 +345,7 @@ priv fn said_size(width: f32, height: f32) -> f32 { std.num.clamp(std.num.min(he
 pub const FILM_PAGES: [(u32, Section); 5] = [(44, .Settings), (49, .Home), (50, .Films), (51, .Shows), (52, .Library)]
 
 /// The key that opens a menu closes it too.
-priv const MENU_KEYS: [(u32, Menu); 3] = [(99, .Captions), (116, .Cast), (115, .Sources)]
+priv const MENU_KEYS: [(u32, Menu); 4] = [(99, .Captions), (116, .Cast), (113, .Quality), (115, .Sources)]
 
 /// Every control has a key: see `docs/ux.md`. Escape goes back one step.
 priv fn film_keys(a: App, w: Watching, next: bool, mut v: ui.View<Msg>) {
@@ -358,6 +378,7 @@ priv fn film_keys(a: App, w: Watching, next: bool, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'l' }, plain, .Skip(10.0))
     for n in 0..10u32 { v.key(.Char { ch: 48 + n }, plain, .SeekTo((w.length * n.to_f64() / 10.0).to_f32())) }
     v.key(.Char { ch: 's' }, plain, .OpenMenu(.Sources))
+    v.key(.Char { ch: 'q' }, plain, .OpenMenu(.Quality))
     if !w.is_live() { v.key(.Char { ch: 't' }, plain, .OpenMenu(.Cast)); v.key(.Char { ch: 'w' }, plain, .Together) }
     v.key(.Char { ch: 'm' }, plain, .Mute)
     v.key(.Char { ch: 'f' }, plain, .Full)

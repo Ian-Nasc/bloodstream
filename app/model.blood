@@ -100,7 +100,7 @@ pub enum Captions { Off, Inside(u64), Outside(u64), Made(bloodstream.words.Task)
 
 /// What lies open over the film: subtitles and sound, the televisions, or the other sources.
 @derive(Copy, Eq)
-pub enum Menu { Closed, Captions, Cast, Sources }
+pub enum Menu { Closed, Captions, Cast, Quality, Sources }
 
 /// What is being watched.
 pub struct Watching {
@@ -121,6 +121,11 @@ pub struct Watching {
     pub playable: Option<bloodstream.relay.Playable> = .None
     /// The light release beside it, one at most, and the good one while it waits to be compared with that: see `light.blood`.
     pub light: Vec<Light> = []
+    /// Another add-on may still name a light one. And none of the good ones played, so that the light one is the film for now.
+    pub seeks_light: bool = false
+    pub stands_in: bool = false
+    /// What is seen now is the light one.
+    pub sees_light: bool = false
     pub good: Option<(u32, bloodstream.relay.Playable)> = .None
     pub torrent: Option<bloodstream.engine.Torrent> = .None
     pub file: u32 = 0
@@ -132,6 +137,10 @@ pub struct Watching {
     /// It wants to play and has nothing to show, since `stalled_at`.
     pub stalled: bool = false
     pub stalled_at: u64 = 0
+    /// It has played from this source, and not only been opened.
+    pub ran: bool = false
+    /// Somebody picked this source by hand, and gets it whatever it is.
+    pub by_hand: bool = false
     pub captions: Captions = .Off
     pub offered: Vec<bloodstream.sources.Caption> = []
     pub lines: Vec<bloodstream.media.Line> = []
@@ -163,6 +172,8 @@ pub struct Watching {
     /// Where the pointer is on the bar, from 0 to 1, and whether it holds it. The film jumps there when it lets go.
     pub aim: Option<f32> = .None
     pub held: bool = false
+    /// The pointer was pressed on the film and has gone away from there, so letting go is no press any more.
+    pub dragged: bool = false
     /// It is on its way to another place, and no picture of that is there yet.
     pub going: bool = false
     /// Somebody skips ahead near the end.
@@ -177,6 +188,9 @@ pub struct Watching {
     /// How large the picture is that is seen now, and the one that gives the film its shape: see `saw_picture`.
     pub picture: Option<(u64, u64)> = .None
     pub shape: Option<(u64, u64)> = .None
+    /// The sizes of the picture that are inside the address, and the quality that somebody asked for: see `quality.blood`.
+    pub inside: Vec<(u64, u64)> = []
+    pub picked: Option<Picked> = .None
     pub noted: f64 = 0.0
     /// What was skipped of it: see `skipping.blood`.
     pub passed: Passed = Passed {}
@@ -363,6 +377,8 @@ pub enum Order {
     /// Show what is there, while the bar is held.
     Look(f64)
     Volume
+    /// No larger picture than this one, of those inside the address, or any.
+    Limit(Option<(u64, u64)>)
     Close
     /// The film is ready at `url` for a television with AirPlay, from `start` on. One that has a film already goes on with this one.
     Beam { url: str, start: f64 }

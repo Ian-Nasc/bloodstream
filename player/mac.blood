@@ -67,6 +67,13 @@ pub extern service Av {
     @objc("mediaType") priv fn media_type(track: mackit.base.Ref) -> Option<mackit.base.Ref>
     @objc("isEnabled") priv fn is_enabled(track: mackit.base.Ref) -> u8
     @objc("isPlayable") priv fn is_playable(track: mackit.base.Ref) -> u8
+    // The sizes of the picture that a playlist has.
+    @objc("loadValuesAsynchronouslyForKeys:completionHandler:") priv fn learn(asset: mackit.base.Ref, what: mackit.base.Ref, then: Option<mackit.base.Ref>)
+    @objc("statusOfValueForKey:error:") priv fn knows(asset: mackit.base.Ref, what: mackit.base.Ref, why: Option<mackit.base.Ref>) -> i64
+    @objc("variants") priv fn variants(asset: mackit.base.Ref) -> mackit.base.Ref
+    @objc("videoAttributes") priv fn video_of(variant: mackit.base.Ref) -> Option<mackit.base.Ref>
+    @objc("presentationSize") priv fn size_of_video(video: mackit.base.Ref) -> Extent
+    @objc("setPreferredMaximumResolution:") priv fn set_most(item: mackit.base.Ref, move size: Extent)
     // On a television: see `beam.blood`.
     @objc("setAllowsExternalPlayback:") fn allow_abroad(p: mackit.base.Ref, on: u8)
     @objc("isExternalPlaybackActive") fn is_abroad(p: mackit.base.Ref) -> u8
@@ -112,6 +119,14 @@ pub extern service Av {
 @derive(Copy, Eq, Show) @repr(C)
 struct Place { x: f64, y: f64, w: f64, h: f64 }
 
+/// `CGSize`.
+@repr(C) @derive(Copy)
+priv struct Extent { w: f64, h: f64 }
+
+/// Whether macOS was asked for the sizes of the picture, and has said them.
+@derive(Copy, Eq)
+priv enum Sizes { Unasked, Asked, Told }
+
 struct MacPlayer {
     priv player: mackit.base.Ref
     priv item: mackit.base.Ref
@@ -138,6 +153,7 @@ struct MacPlayer {
     priv moved_to: f64 = 0.0
     /// How often the pictures had stopped while the film went on, and a new output picked them up again.
     priv renewals: u64 = 0
+    priv sizes: Sizes = .Unasked
 }
 
 /// A film is read this far ahead. More would have the swarm fetch what may never be watched.
@@ -291,6 +307,69 @@ fn MacPlayer.seek(mut p: MacPlayer, to: f64) needs { Av, mackit.base.Cf } { p.he
 
 /// Shows what is at `to` seconds while somebody holds the bar there, and does not play until `seek` says where they let go.
 fn MacPlayer.look(mut p: MacPlayer, to: f64) needs { Av, mackit.base.Cf } { p.head_for(to, true) }
+
+/// The sizes of the picture that the address has inside, once, when macOS knows them. A file has none.
+fn MacPlayer.sizes(mut p: MacPlayer) -> Option<Vec<(u64, u64)>> needs { Av, mackit.base.Cf } {
+    if !p.started || p.sizes == .Told { return .None }
+    let pool = mackit.base.Cf.push()
+    defer mackit.base.Cf.pop(pool)
+    let (asset, what) = (Av.asset(p.item), mackit.base.pooled("variants"))
+    if p.sizes == .Unasked {
+        // Without this, asking for them could hold up the window.
+        let all = mackit.base.list()
+        all.add(what)
+        Av.learn(asset, all, .None)
+        p.sizes = .Asked
+        return .None
+    }
+    match Av.knows(asset, what, .None) {
+        2 => {}
+        // It failed, or was given up.
+        3 | 4 => { p.sizes = .Told; return .None }
+        _ => return .None
+    }
+    p.sizes = .Told
+    let (variants, out): (mackit.base.Ref, Vec<(u64, u64)>) = (Av.variants(asset), [])
+    for i in 0..variants.count() {
+        if Av.video_of(variants.at(i)) is .Some(video) {
+            let size = Av.size_of_video(video)
+            if size.w > 0.0 && size.h > 0.0 { out.push((size.w.to_u64(), size.h.to_u64())) }
+        }
+    }
+    .Some(out)
+}
+
+/// Takes no larger picture than `size` of those inside the address, or whatever the line carries, and goes on from where it is. The film
+/// begins anew for that: told in the middle of one, macOS mostly goes on with what is here already, for up to `AHEAD_SECONDS` and also
+/// after a jump.
+fn MacPlayer.limit(mut p: MacPlayer, size: Option<(u64, u64)>) needs { Av, mackit.base.Cf } {
+    let pool = mackit.base.Cf.push()
+    defer mackit.base.Cf.pop(pool)
+    let (w, h) = size ?? (0, 0)
+    // What is live has no length, and begins at its end.
+    let from = if p.started && p.length() <= 0.0 { 0.0 } else { p.time() }
+    let item = mackit.base.Cf.retain(Av.item_of(Av.c_item(), Av.asset(p.item)))
+    Av.set_most(item, Extent { w: w.to_f64(), h: h.to_f64() })
+    Av.read_ahead(item, AHEAD_SECONDS)
+    let output = Av.init_output(mackit.base.Cf.alloc(Av.c_output()), .Some(picture_settings()))
+    Av.add_output(item, output)
+    Av.pause(p.player)
+    Av.remove_output(p.item, p.output)
+    Av.replace(p.player, .Some(item))
+    // At once, or the very beginning of the film would flash by.
+    if from > 0.0 { Av.seek(p.player, moment(from), moment(0.0), moment(0.0)) }
+    for o in [p.output, p.item] { mackit.base.Cf.release(o) }
+    p.item = item
+    p.output = output
+    // As after `open`: `tend` sends it to its place and plays it, once macOS has it.
+    p.start = from
+    p.started = false
+    p.course = Course {}
+    p.store = Store {}
+    p.ran = false
+    p.quiet_since = std.perf.now_ns()
+    p.quiet_at = from
+}
 
 priv fn MacPlayer.head_for(mut p: MacPlayer, to: f64, held: bool) needs { Av, mackit.base.Cf } {
     let place = std.num.max(to, 0.0)

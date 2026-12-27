@@ -103,6 +103,8 @@ priv fn keep_job(tools: Tools, relay: bloodstream.relay.Relay, hands: Hands, o: 
         // Whoever is on a train cannot take another one, so it is looked at closely now.
         let order = bloodstream.relay.Order { hash: o.source.hash.clone(), file: f.index, size: f.size, language: o.language.clone(), whole: WHOLE }
         match (try relay.prepare_while(order, { => hands.wants_keep(o.number) })) {
+            // It would be found out on the train.
+            .Ok(p) if p.still => return .Useless
             .Ok(p) => inside = .Some([c.language.clone() for c in p.captions if !is_forced(c)])
             .Err(.Away) => return if hands.wants_keep(o.number) { .Nobody } else { .Rests }
             .Err(_) => return .Useless

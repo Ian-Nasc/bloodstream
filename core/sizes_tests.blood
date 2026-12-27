@@ -1,0 +1,86 @@
+/// How large a file Play takes, as somebody meets it who never chose anything, and as they choose it.
+namespace bloodstream.core
+
+/// One release: its size in megabytes, and how many have it.
+priv fn of_size(name: str, megabytes: u64, people: u32) -> Source { Source { name: name.clone(), hash: name.clone(), bytes: megabytes * 1_000_000, seeders: .Some(people), facts: Facts.from_name(name) } }
+
+priv fn first_of(all: [Source], w: Wants) -> str { let sorted = all.to_vec(); w.rank(mut sorted); sorted[0].name.clone() }
+
+/// Two hours on a fast line, and an episode of 45 minutes.
+priv fn on_a_fast_line() -> Wants { Wants { seconds: 7200.0, speed: 20e6 } }
+priv fn three_quarters() -> Wants { Wants { seconds: 2700.0, speed: 20e6 } }
+
+test "a film of a sensible size that many have goes before a huge one and a tiny one" {
+    let all: Vec<Source> = [of_size("Film 1080p x264 huge", 14_000, 900), of_size("Film 1080p x264 good", 4200, 350), of_size("Film 1080p x264 other", 3500, 60), of_size("Film 1080p x264 tiny", 800, 2500)]
+    assert first_of(all, on_a_fast_line()) == "Film 1080p x264 good"
+    // Whoever wants the best picture gets it, and whoever wants a small file does not get the smallest there is.
+    assert first_of(all, Wants { size: .Best, ..on_a_fast_line() }) == "Film 1080p x264 huge"
+    all.push(of_size("Film 1080p x264 small", 1900, 300))
+    assert first_of(all, Wants { size: .Small, ..on_a_fast_line() }) == "Film 1080p x264 small"
+}
+
+test "the same rule fits an episode, by how long it is" {
+    let all: Vec<Source> = [of_size("Show S01E01 1080p x264 large", 4200, 800), of_size("Show S01E01 1080p x264 good", 1400, 120), of_size("Show S01E01 1080p x264 tiny", 250, 900)]
+    assert first_of(all, three_quarters()) == "Show S01E01 1080p x264 good"
+    // What is good for a short one is little for a long film.
+    assert first_of(all, on_a_fast_line()) == "Show S01E01 1080p x264 large"
+}
+
+test "of those that fit the one that more people have is taken, and between nearly as many the better picture" {
+    assert first_of([of_size("Film 1080p x264 a", 5000, 45), of_size("Film 1080p x264 b", 3000, 400)], on_a_fast_line()) == "Film 1080p x264 b"
+    assert first_of([of_size("Film 1080p x264 a", 3000, 900), of_size("Film 1080p x264 b", 5000, 850)], on_a_fast_line()) == "Film 1080p x264 b"
+    // One that ten people have is a risk, however well it fits.
+    assert first_of([of_size("Film 1080p x264 a", 4000, 11), of_size("Film 1080p x264 b", 2200, 1500)], on_a_fast_line()) == "Film 1080p x264 b"
+}
+
+test "a newer format is as good with fewer bytes" {
+    let all: Vec<Source> = [of_size("Film 1080p x264", 2000, 200), of_size("Film 1080p x265", 2000, 200)]
+    assert first_of(all, on_a_fast_line()) == "Film 1080p x265"
+}
+
+test "a slow line still gets one that plays without a stop, and a size that nobody says is no reason to stop" {
+    let all: Vec<Source> = [of_size("Film 1080p x264 good", 4200, 350), of_size("Film 1080p x264 small", 1500, 90)]
+    assert first_of(all, Wants { speed: 0.8e6, ..on_a_fast_line() }) == "Film 1080p x264 small"
+    let unsaid: Vec<Source> = [of_size("Film 1080p x264 huge", 60_000, 200), of_size("Film 1080p x264 unsaid", 0, 200)]
+    assert first_of(unsaid, on_a_fast_line()) == "Film 1080p x264 unsaid"
+    for bytes in [1u64, std.u64.MAX] {
+        let odd = of_size("Film 1080p", 1, 0)
+        odd.bytes = bytes
+        assert first_of([odd, of_size("Film 1080p b", 4000, 300)], on_a_fast_line()) == "Film 1080p b"
+    }
+}
+
+test "the episode that showed only a still picture was too large for its half an hour" {
+    let all: Vec<Source> = [of_size("Show S06E04 1080p WEB H264-ONE", 2400, 903), of_size("Show S06E04 1080p WEB H264-TWO", 1300, 138)]
+    assert first_of(all, Wants { seconds: 2032.0, speed: 20e6 }).ends_with("TWO")
+}
+
+test "a name says at its end who made the release, or at its beginning" {
+    let named: [(str, str); 9] = [
+        ("Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv", "ntb")
+        ("Show S01E02 1080p WEB h264-ETHEL[TGx]", "ethel")
+        ("Show.S01E02.720p.x265-MeGusta [eztv.re].mkv", "megusta")
+        ("Film (2010) [1080p] [BluRay] [YTS.MX]", "yts.mx")
+        ("[SubsPlease] Show - 01 (1080p) [7A3E9C11].mkv", "subsplease")
+        ("Show S01E02 1080p WEB-DL", "")
+        ("Show S01E01-E08 1080p WEB", "")
+        ("Show - S01E02 - 1080p", "")
+        ("", "")
+    ]
+    for (name, who) in named { assert maker_of(name) == who }
+    for word in ["Film.1080p.DTS-HD", "Film 1080p Blu-Ray", "Film-1080p", "Film.x265-10bit", "[1080p] Film", "-", "[", "]", "[]", "[[[]]]", "a-é"] { assert maker_of(word) == "" }
+}
+
+test "the same people's release in another quality is another one" {
+    let one = of_size("Show.S01E01.1080p.WEB.H264-NTb", 1000, 50)
+    assert one.kin() == of_size("Show.S01E02.1080p.WEB.H264-NTB", 1200, 9).kin() && one.kin() != of_size("Show.S01E02.720p.WEB.H264-NTb", 1000, 50).kin()
+    assert of_size("Show S01E01 1080p", 1000, 50).kin() == ""
+}
+
+test "the size that somebody chose is kept, and an older file without one is read" {
+    for z in SIZES { assert Size.named(z.words()) == z }
+    let s = Settings {}
+    assert s.size == .Balanced && s.join(Manner { size: .Best }) == 0 && s.size == .Best
+    let old: Option<Settings> = try std.json.decode<Settings>("{\"version\":1,\"quality\":\"P720\"}")
+    assert old is .Some(o) && o.size == .Balanced && o.quality == .P720
+}

@@ -10,6 +10,35 @@ pub fn Quality.words(q: Quality) -> str {
     match q { .Unknown => "Unknown", .P480 => "480p", .P720 => "720p", .P1080 => "1080p", .P2160 => "4K" }
 }
 
+/// The quality of a picture that is so wide and so high. A wide film has fewer lines than its quality is named after, and an old one is
+/// less wide, so the larger of the two tells.
+pub fn Quality.of_size(width: u64, height: u64) -> Quality {
+    if width == 0 || height == 0 { return .Unknown }
+    let lines = std.num.max(height, width * 9 / 16)
+    if lines >= 1800 { .P2160 } else if lines >= 900 { .P1080 } else if lines >= 620 { .P720 } else { .P480 }
+}
+
+/// The quality that a word of a name stands for: "1080p", "1080p60", "800p" and "1920x798", or one of the names that people have for one.
+/// Add-ons write whatever size a film has, so the size is read, and not looked up in a list.
+priv fn Quality.of_word(word: str) -> Quality {
+    match word { "4k" | "8k" | "uhd" => return .P2160, "fhd" => return .P1080, "dvdrip" | "xvid" | "divx" => return .P480, _ => {} }
+    let (n, rest) = leading_number(word)
+    // Names are in every language, and a letter of another one than ours is more than one byte: nothing is cut before it is known.
+    if n < 200 || n > 9999 || !(rest.starts_with("x") || rest.starts_with("p") || rest.starts_with("i")) { return .Unknown }
+    let (m, end) = leading_number(rest[1..])
+    if rest.starts_with("x") { return if m >= 200 && m <= 9999 && end.is_empty() { Quality.of_size(n, m) } else { .Unknown } }
+    if !end.is_empty() { return .Unknown }
+    // Lines alone: 800 and 1600 are those of a wide film in full HD and in 4K.
+    if n >= 1500 { .P2160 } else if n >= 780 { .P1080 } else if n >= 620 { .P720 } else { .P480 }
+}
+
+/// The number that a word begins with, or 0, and what comes after it.
+priv fn leading_number(word: str) -> (u64, str) {
+    let (n, i): (u64, u64) = (0, 0)
+    while i < word.len() && i < 9 && word.byte(i) >= '0' && word.byte(i) <= '9' { n = n * 10 + (word.byte(i) - '0').to_u64(); i += 1 }
+    (n, word[i..].clone())
+}
+
 @derive(Copy, Eq, Show)
 pub enum Picture { Unknown, H264, H265, Av1, Vp9, Old }
 
@@ -59,13 +88,8 @@ pub fn Facts.from_name(name: str) -> Facts {
     let (vision, plain_hdr) = (false, false)
     for i in 0..words.len() {
         let next: str = if i + 1 < words.len() { words[i + 1].clone() } else { "" }
-        match words[i] {
-            "2160p" | "4k" | "uhd" => f.quality = .P2160
-            "1080p" | "1080i" | "fhd" => if f.quality != .P2160 { f.quality = .P1080 }
-            "720p" => if f.quality == .Unknown { f.quality = .P720 }
-            "480p" | "576p" | "360p" | "dvdrip" | "xvid" | "divx" => if f.quality == .Unknown { f.quality = .P480 }
-            _ => {}
-        }
+        // The best that is named, since a label often says it once more in other words.
+        f.quality = std.num.max(f.quality, Quality.of_word(words[i]))
         match words[i] {
             "x264" | "h264" | "avc" => f.picture = .H264
             "x265" | "h265" | "hevc" => f.picture = .H265
@@ -115,4 +139,40 @@ pub fn Container.from_name(name: str) -> Container {
 pub fn Facts.plays_here(f: Facts) -> bool {
     if !std.os.macos() { return !f.vision_only }
     f.container != .Other && !(f.picture is .Old | .Vp9) && !f.vision_only
+}
+
+/// Who made a release, in small letters, as its name says at its end: "ntb" for "Show.S01E02.1080p.WEB-DL.H.264-NTb.mkv", or in brackets
+/// at its beginning or its end. Nothing for a name that does not say.
+pub fn maker_of(name: str) -> str {
+    let s = std.text.lower(name.trim())
+    for end in [".mkv", ".mp4", ".m4v", ".webm", ".avi", ".ts"] { if s.ends_with(end) { s = s[..s.len() - end.len()].clone(); break } }
+    // "[SubsPlease] Show - 01 (1080p) [7A3E9C11]"
+    if s.starts_with("[") && (try s.find("]")) is .Ok(to) && as_maker(s[1..to]) is .Some(m) { return m }
+    // The sites that pass a release on write themselves behind it: "-NTb[TGx]", "-NTb [eztv.re]". When nobody else is named, they are it.
+    let site = ""
+    for _ in 0..4u64 {
+        s = s.trim()
+        if !s.ends_with("]") { break }
+        let .Ok(from) = (try s.rfind("[")) else { break }
+        if site.is_empty() { site = as_maker(s[from + 1..s.len() - 1]) ?? "" }
+        s = s[..from].clone()
+    }
+    if (try s.rfind("-")) is .Ok(at) && as_maker(s[at + 1..]) is .Some(m) { return m }
+    site
+}
+
+priv const NO_MAKER: [str; 11] = ["dl", "ray", "hd", "rip", "ma", "8bit", "10bit", "ds4k", "remastered", "proper", "repack"]
+
+/// A name that people go by, and not another word of the release: "WEB-DL", "Blu-ray", "DTS-HD", "E01-E08" and "x264-10bit" end like one.
+priv fn as_maker(word: str) -> Option<str> {
+    let w = word.trim()
+    if w.len() < 2 || w.len() > 20 || w.contains(" ") { return .None }
+    let (letters, digits): (u64, u64) = (0, 0)
+    for b in std.bytes.of_str(w) { if b >= 'a' && b <= 'z' { letters += 1 } else if b >= '0' && b <= '9' { digits += 1 } }
+    if letters == 0 || letters == 1 && (w.starts_with("s") || w.starts_with("e")) && digits + 1 == w.len() { return .None }
+    if NO_MAKER.any({ n => n == w }) { return .None }
+    // What says something of the picture or the sound names nobody.
+    let said = Facts { tongues: Tongues {}, ..Facts.from_name(w) }
+    if said != (Facts {}) { return .None }
+    .Some(w)
 }

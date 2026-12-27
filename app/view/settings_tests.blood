@@ -82,6 +82,9 @@ test "a choice is a chip, and pressing one chooses it" {
     let a = sampled("settings")
     press_on(mut a, draw_settings, chip_of("watching", "quality", 0))
     assert a.settings.quality == .P2160
+    assert a.settings.size == .Balanced
+    press_on(mut a, draw_settings, chip_of("watching", "size", 2))
+    assert a.settings.size == .Best
     // There are many languages, so they show once somebody asks, and go away with the choice.
     let row = ui.key("settings").child("page").child("watching").child("rows").child("subtitles")
     let off = row.child("all").child("choices").index(0).child("0")

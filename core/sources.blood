@@ -28,8 +28,9 @@ pub struct Source {
 /// What the person wants of a source.
 @derive(Eq)
 pub struct Wants {
-    /// The best quality to take on its own.
+    /// The best quality to take on its own, and how large a file of it.
     pub quality: Quality = .P1080
+    pub size: Size = .Balanced
     /// The language to hear, as three letters.
     pub speech: str = "eng"
     /// The add-ons in the order that the person gave them. The first is trusted most.
@@ -39,6 +40,8 @@ pub struct Wants {
     /// How long the film is, in seconds, and how many bytes a second came here lately. 0 while nobody knows.
     pub seconds: f64 = 0.0
     pub speed: f64 = 0.0
+    /// What played when somebody changed the quality. They want the same film with another picture, so what is most like it goes first.
+    pub like: Option<Source> = .None
 }
 
 /// Tells one source from every other.
@@ -47,11 +50,36 @@ pub fn Source.key(s: Source) -> str {
     match s.file { .Some(n) => "${s.hash}/$n", .None => s.hash.clone() }
 }
 
+/// How a source comes here.
+@derive(Copy, Eq)
+priv enum Road { Torrent, Playlist, File }
+
+priv fn Source.road(s: Source) -> Road {
+    if !s.hash.is_empty() { return .Torrent }
+    if std.text.lower(s.url).split("#")[0].split("?")[0].contains(".m3u") { .Playlist } else { .File }
+}
+
+/// Whether it plays here, as far as anybody can tell before. The relay repacks an MKV out of a torrent, and nobody does that with one at an
+/// address, which macOS does not open.
+pub fn Source.plays_here(s: Source) -> bool { s.facts.plays_here() && !(std.os.macos() && s.road() is .File && s.facts.container is .Mkv) }
+
+/// How much else would change if this came in the place of `l`, from 0 for nothing. The add-on counts most, then what one hears, and
+/// then how it comes here, since what played that way once does so again.
+priv fn Source.unlikeness(s: Source, l: Source) -> u64 {
+    if s.key() == l.key() { return 0 }
+    let heard = s.facts.tongues == l.facts.tongues && s.facts.dubbed == l.facts.dubbed && s.facts.many_tongues == l.facts.many_tongues
+    1 + (if s.from == l.from { 0 } else { 4 }) + (if heard { 0 } else { 2 }) + (if s.road() == l.road() { 0 } else { 1 })
+}
+
+/// Whose release it is, and in which quality: what somebody picked by hand for one episode, they want for the next one too. Nothing when
+/// the name does not say whose.
+pub fn Source.kin(s: Source) -> str { let m = maker_of(s.name); if m.is_empty() { "" } else { "${s.facts.quality.words()} $m" } }
+
 /// Why a source is where it is in the list. Every place decides only between those that all earlier ones leave equal, and
 /// a smaller number goes first.
-priv fn places(s: Source, wants: Wants) -> [u64; 11] {
+priv fn places(s: Source, wants: Wants) -> [u64; 13] {
     let failed: u64 = if wants.failed.contains(s.key()) { 1 } else { 0 }
-    let plays: u64 = if s.facts.plays_here() && !s.facts.samples { 0 } else { 1 }
+    let plays: u64 = if s.plays_here() && !s.facts.samples { 0 } else { 1 }
     // Nobody has it. Without a number it may well be alive.
     let dead: u64 = if s.seeders is .Some(0) { 1 } else { 0 }
     // A dub that nobody asked for is worse than a smaller picture.
@@ -59,12 +87,16 @@ priv fn places(s: Source, wants: Wants) -> [u64; 11] {
     let camera: u64 = if s.facts.rip is .Camera { 1 } else { 0 }
     // With fewer than five it stops now and then.
     let thin: u64 = if s.seeders is .Some(n) && n < 5 { 1 } else { 0 }
+    let other = match wants.like { .Some(l) => s.unlikeness(l), .None => 0 }
     let trust = wants.order.find_index({ o => o == s.from }) ?? wants.order.len()
-    // The best picture that comes without a stop, and only among equals the one that begins first.
-    let smooth = s.is_smooth(wants)
+    // Whoever wants the best picture gets the best that comes without a stop. Otherwise it is one of a sensible size that many have, and
+    // the better picture only among those. What is too much for the line comes last, and of that the one that begins first.
+    let best = wants.size is .Best
+    let smooth = if best { s.is_smooth(wants) } else { s.is_light(wants) }
     let heavy: u64 = if smooth { 0 } else { 1 }
+    let amiss: u64 = if smooth && !best { 100 + s.misfit(wants) - s.company() } else { 0 }
     let dull: u64 = if smooth { 10 - s.richness(wants) } else { 0 }
-    [failed, plays, dead, strange, camera, thin, quality_place(s.facts.quality, wants.quality), trust, heavy, dull, std.u64.MAX - crowd(s)]
+    [failed, plays, dead, strange, camera, thin, quality_place(s.facts.quality, wants.quality), other, trust, heavy, amiss, dull, std.u64.MAX - crowd(s)]
 }
 
 /// What was asked for goes first, then the next one down, and what is better only after that: it may be too much for the line.
@@ -93,18 +125,23 @@ priv const SPARE: f64 = 2.5
 /// Whether it comes much faster than it plays, by how many have it and by what the line carried lately. What does not is taken as it
 /// always was, by how soon it begins.
 fn Source.is_smooth(s: Source, wants: Wants) -> bool {
-    let need = s.rate(wants) * SPARE
     let crowd = match s.seeders { .Some(n) => if n < PLENTY { 0.0 } else { n.to_f64() * EACH }, .None => LINE }
-    need <= crowd && need <= (if wants.speed > 0.0 { wants.speed } else { LINE })
+    s.rate(wants) * SPARE <= crowd && s.is_light(wants)
 }
+
+/// The same by the line alone.
+priv fn Source.is_light(s: Source, wants: Wants) -> bool { s.rate(wants) * SPARE <= (if wants.speed > 0.0 { wants.speed } else { LINE }) }
+
+/// How many bytes in H.264 one of its bytes is worth. Those who sell the newer formats say twice as many, and Apple recommends a third less
+/// for the same picture.
+fn Source.thrift(s: Source) -> f64 { match s.facts.picture { .H265 => 1.4, .Av1 => 1.6, .Vp9 => 1.3, _ => 1.0 } }
 
 /// How good the picture is for its size on the screen, in tenths. More bytes for each second are a better one up to a point, and the
 /// newer formats need fewer of them. Beyond that point nobody sees a difference.
 priv fn Source.richness(s: Source, wants: Wants) -> u64 {
     if s.bytes == 0 { return 3 }
-    let thrift = match s.facts.picture { .H265 => 1.7, .Av1 => 2.0, .Vp9 => 1.5, _ => 1.0 }
     let enough = match s.facts.quality { .P2160 => 32.0, .P1080 => 11.0, .P720 => 5.0, .P480 => 2.0, .Unknown => 5.0 }
-    let megabits = s.rate(wants) * 8.0 / 1e6 * thrift
+    let megabits = s.rate(wants) * 8.0 / 1e6 * s.thrift()
     (std.f64.clamp(megabits / enough, 0.0, 1.0) * 10.0 + 0.5).to_u64()
 }
 
@@ -120,7 +157,7 @@ pub fn Wants.rank(wants: Wants, mut sources: Vec<Source>) {
     sources.sort_by { a, b =>
         let (x, y) = (places(a, wants), places(b, wants))
         let out: Ordering = .Equal
-        for i in 0..11u64 { if x[i] != y[i] { out = x[i].cmp(y[i]); break } }
+        for i in 0..13u64 { if x[i] != y[i] { out = x[i].cmp(y[i]); break } }
         out
     }
 }

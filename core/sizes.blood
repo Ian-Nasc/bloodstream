@@ -1,0 +1,57 @@
+/// How large a file Play takes by itself, by how much there is of it for each second. So one rule fits a film of three hours and an
+/// episode of twenty minutes, and nobody has to think in gigabytes.
+namespace bloodstream.core
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Size {
+    /// It begins at once and takes little room.
+    Small
+    /// It looks good, and has no more bytes than that takes.
+    Balanced
+    /// The best picture that the line carries, however large.
+    Best
+}
+
+pub const SIZES: [Size; 3] = [.Small, .Balanced, .Best]
+
+pub fn Size.words(z: Size) -> str { match z { .Small => "Small", .Balanced => "Balanced", .Best => "Best picture" } }
+
+/// The one that `word` names. `Balanced` for one that nobody knows.
+pub fn Size.named(word: str) -> Size {
+    for z in SIZES { if z.words() == word { return z } }
+    .Balanced
+}
+
+/// From how many megabits a second to how many a film in H.264 has a good picture and wastes nothing, with its sound. The upper end is
+/// what Apple recommends for a stream of that size; a film of two hours in 1080p has 2.7 to 5.4 GB then, and an episode of 45 minutes
+/// 1 to 2 GB. Newer formats need less for the same: see `Source.thrift`.
+priv fn Size.range(z: Size, q: Quality) -> (f64, f64) {
+    let (least, most): (f64, f64) = match q { .P2160 => (12.0, 24.0), .P1080 => (3.0, 6.0), .P720 => (1.5, 3.0), .P480 => (0.8, 1.6), .Unknown => (1.5, 6.0) }
+    if z is .Small { (least / 2.0, most / 2.0) } else { (least, most) }
+}
+
+/// What it costs a source to be twice as large as it should be, or half as large. In the same measure `company` counts who has it, and
+/// from ten people to three hundred it is four.
+priv const TWICE: f64 = 5.0
+/// And what it costs that nobody says how large it is.
+priv const UNSAID: u64 = 3
+
+/// How far a source is from the size that somebody wants. 0 for one that is as large as it should be.
+fn Source.misfit(s: Source, wants: Wants) -> u64 {
+    let megabits = s.rate(wants) * 8.0 / 1e6 * s.thrift()
+    if megabits <= 0.0 { return UNSAID }
+    let (least, most) = wants.size.range(s.facts.quality)
+    let off = if megabits < least { least / megabits } else if megabits > most { megabits / most } else { return 0 }
+    // Nothing is further away than this, whatever a server says of its size.
+    (off.ln() / 2.0f64.ln() * TWICE + 0.5).min(90.0).to_u64()
+}
+
+/// How many have it, from 0 to 5. Two that differ by a few are the same, and beyond some hundreds nothing comes any faster.
+fn Source.company(s: Source) -> u64 {
+    // A server sends it, and does not wait for anybody.
+    if s.hash.is_empty() { return 5 }
+    let .Some(n) = s.seeders else { return 2 }
+    let out: u64 = 0
+    for least in [10u32, 20, 40, 100, 300] { if n >= least { out += 1 } }
+    out
+}

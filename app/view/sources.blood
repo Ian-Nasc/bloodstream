@@ -33,7 +33,7 @@ priv fn draw_sources(a: App, mut v: ui.View<Msg>) {
                 v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(ink.line) }) })
                 v.scroll("list", ui.Box { h: .Fill }) { mut v =>
                     v.col("rows", ui.Box { gap: 2.0, pad: ui.Insets.all(8.0) }) { mut v =>
-                        if shown.is_empty() { draw_no_sources(a, mut v, wide - 64.0) } else { v.row("count", ui.Box { pad: ui.Insets { left: 12.0, top: 6.0, right: 12.0, bottom: 8.0 } }) { mut v => line(mut v, "words", count_caption(a, shown.len(), cut), (SMALL, ink.faint), wide - 40.0) } }
+                        if shown.is_empty() { draw_no_sources(a, mut v, wide - 64.0) } else { v.row("count", ui.Box { pad: ui.Insets { left: 12.0, top: 6.0, right: 12.0, bottom: 8.0 } }) { mut v => line(mut v, "words", count_caption(a, shown, cut), (SMALL, ink.faint), wide - 40.0) } }
                         let best = best_source(a)
                         for k in 0..std.num.min(shown.len(), if cut { FEW } else { shown.len() }) { draw_source(a, mut v, shown[k], best == .Some(shown[k]), wide - 40.0) }
                         if cut {
@@ -50,11 +50,17 @@ priv fn draw_sources(a: App, mut v: ui.View<Msg>) {
 /// Whether only the few best show: nobody asked for all of them, and nothing was picked to narrow them down.
 pub fn cut_short(desk: Desk, shown: u64) -> bool { !desk.everything && desk.only is .None && desk.heard.is_empty() && shown > FEW + 2 }
 
-/// Which sources show, by where they are in `desk.sources`: all of them, or those of the quality and language picked.
+/// Which sources show, by where they are in `desk.sources`: all of them, or those of the quality and language picked. The one Play would
+/// take is the first, so that it is never among those that wait behind the button.
 pub fn shown_sources(a: App) -> Vec<u64> {
     let desk: view Desk = a.desk[0]
     let speech = a.settings.speech.clone()
-    [i for i in 0..desk.sources.len() if (desk.only is .None || desk.only == .Some(desk.sources[i].facts.quality)) && heard_fits(desk.sources[i], desk.heard, speech)]
+    let out = [i for i in 0..desk.sources.len() if (desk.only is .None || desk.only == .Some(desk.sources[i].facts.quality)) && heard_fits(desk.sources[i], desk.heard, speech)]
+    let .Some(first) = best_source(a) else { return out }
+    if !out.contains(first) { return out }
+    let sorted: Vec<u64> = [first]
+    for i in out { if i != first { sorted.push(i) } }
+    sorted
 }
 
 /// Whether a source can be heard in `heard`. The language of the settings takes every source that does not say otherwise;
@@ -71,22 +77,30 @@ pub fn said_tongues(t: bloodstream.core.Tongues) -> Vec<str> {
     if out.len() == LANGUAGES.len() { [] } else { out }
 }
 
-/// The source Play would take: the first that can play, since the list is in the order Play goes by.
-pub fn best_source(a: App) -> Option<u64> {
-    let anywhere = a.settings.screen != .Here
-    a.desk[0].sources.find_index({ s => anywhere || s.facts.plays_here() })
+/// The source Play would take.
+pub fn best_source(a: App) -> Option<u64> { a.which_source(a.desk[0].sources, (a.desk[0].title.id.clone(), a.desk[0].video.clone()), []) }
+
+/// Why it is that one: it played from it before, or somebody picked it, or they picked one by the same people for another episode, or else
+/// it is the best.
+fn why_that_one(a: App, s: bloodstream.core.Source) -> str {
+    if a.library.watch(a.desk[0].title.id, a.desk[0].video) is .Some(w) && w.source == s.key() { return "Last time" }
+    let kin = a.library.kin(a.desk[0].title.id)
+    if !kin.is_empty() && s.kin() == kin { "Like the last one" } else { "Best" }
 }
 
 /// "1 add-on", "3 add-ons".
 priv fn count_words(n: u64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }
 
-/// "The best 5 of 140", or how many there are of what was picked.
-priv fn count_caption(a: App, shown: u64, cut: bool) -> str {
+/// "The best 5 of 140", or how many there are of what was picked. The one from last time stands first also when it is not the best.
+fn count_caption(a: App, shown: [u64], cut: bool) -> str {
     let desk: view Desk = a.desk[0]
     let all = desk.sources.len()
-    if cut { return "The best $FEW of $all, for what $HERE plays and the language you hear" }
-    if shown == all { return "${count_words(all, "source", "sources")}, the best first" }
-    "$shown of $all, the best first"
+    let moved = shown.len() > 1 && shown[0] > shown[1]
+    let known = if moved && why_that_one(a, desk.sources[shown[0]]) == "Last time" { "one from last time" } else { "one like the last episode’s" }
+    if cut { return if moved { "The $known, then the best of $all" } else { "The best $FEW of $all, for what $HERE plays and the language you hear" } }
+    let order = if moved { "the $known first" } else { "the best first" }
+    if shown.len() == all { return "${count_words(all, "source", "sources")}, $order" }
+    "${shown.len()} of $all, $order"
 }
 
 /// How many lines the choices take beyond one for each kind.
@@ -106,7 +120,7 @@ priv fn sheet_height(a: App, shown: [u64], cut: bool) -> f32 {
     let rows: f32 = 16.0 + 28.0
     for k in 0..std.num.min(shown.len(), if cut { FEW } else { shown.len() }) {
         let s: view bloodstream.core.Source = desk.sources[shown[k]]
-        rows += if s.facts.plays_here() || a.settings.screen != .Here { SOURCE_H + 2.0 } else { 102.0 }
+        rows += if s.plays_here() || a.settings.screen != .Here { SOURCE_H + 2.0 } else { 102.0 }
     }
     head + rows + if cut { 64.0 } else { 0.0 } + if !desk.asking.is_empty() { 24.0 } else { 0.0 }
 }
@@ -204,12 +218,12 @@ priv fn draw_source(a: App, mut v: ui.View<Msg>, i: u64, best: bool, room: f32) 
             v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 let summary = s.summary()
                 v.text("summary", if summary.is_empty() { "Quality not said" } else { summary }, v.style(ui.Style { color: .Some(ink.text), font: NAME }))
-                if best { draw_best(mut v, ink) }
+                if best { draw_best(mut v, why_that_one(a, s), ink) }
                 v.spacer("push", .Fill, .Fixed { pt: 1.0 })
                 v.text("size", bloodstream.core.size_words(s.bytes), v.style(ui.Style { color: .Some(ink.soft), font: NAME }))
             }
             line(mut v, "about", source_about_words(s, a.settings.speech), (SMALL, ink.soft), room)
-            if !s.facts.plays_here() && a.settings.screen == .Here {
+            if !s.plays_here() && a.settings.screen == .Here {
                 v.row("warn", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                     symbol(mut v, "symbol", .Warn, ink.soft)
                     line(mut v, "words", "Will not play here. IINA, VLC or mpv can play it: choose one in Settings.", (SMALL, ink.soft), room - 20.0)
@@ -220,9 +234,9 @@ priv fn draw_source(a: App, mut v: ui.View<Msg>, i: u64, best: bool, room: f32) 
     }
 }
 
-priv fn draw_best(mut v: ui.View<Msg>, ink: Ink) {
+priv fn draw_best(mut v: ui.View<Msg>, why: str, ink: Ink) {
     v.row("best", ui.Box { w: .Hug, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { bg: .Some(ink.chosen), border: .Some(ink.edge), border_w: 1.0, radius: 5.0 }) }) { mut v =>
-        v.text("label", "Best", v.style(ui.Style { color: .Some(ink.text), font: SMALL }))
+        v.text("label", why, v.style(ui.Style { color: .Some(ink.text), font: SMALL }))
     }
 }
 

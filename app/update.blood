@@ -2,7 +2,7 @@
 namespace bloodstream
 
 @derive(Copy, Eq, Show)
-pub enum Setting { Quality, Subtitles, Letters, Speech, Screen, Next, Skips, Faster, Look, Density, Room, News }
+pub enum Setting { Quality, Size, Subtitles, Letters, Speech, Screen, Next, Skips, Faster, Look, Density, Room, News }
 
 pub enum Msg {
     /// A worker has something.
@@ -46,6 +46,8 @@ pub enum Msg {
     Seen { title: bloodstream.core.Title, video: str, label: str, seen: bool }
     // While a film plays
     Moved
+    /// The pointer drags over the film, and does not press it.
+    Dragged(bool)
     PlayPause
     Skip(f64)
     /// To the next chapter, or to the one before.
@@ -69,6 +71,8 @@ pub enum Msg {
     OpenMenu(Menu)
     PickCaptions(Captions)
     PickSound(u64)
+    /// None leaves it to the player: see `quality.blood`.
+    PickQuality(Option<bloodstream.core.Quality>)
     CastTo(bloodstream.engine.Device)
     /// To a television that somebody chooses in Apple's own list: see `airplay.blood`.
     AirPlay
@@ -123,10 +127,10 @@ pub enum Msg {
 }
 
 /// Whether the person did it, rather than time or a worker.
-pub fn Msg.is_press(m: Msg) -> bool { !(m is .Woke | .Ready | .Frame | .Second | .Resized { .. } | .Moved | .Aim { .. } | .Step(_) | .Press | .AddonTyped(_) | .FloatHeld(_) | .FloatOver(_) | .FloatSized { .. }) }
+pub fn Msg.is_press(m: Msg) -> bool { !(m is .Woke | .Ready | .Frame | .Second | .Resized { .. } | .Moved | .Dragged(_) | .Aim { .. } | .Step(_) | .Press | .AddonTyped(_) | .FloatHeld(_) | .FloatOver(_) | .FloatSized { .. }) }
 
 /// What somebody does to a film brings its controls back, so that they see what it did.
-pub fn Msg.wakes_film(m: Msg) -> bool { m is .Moved | .PlayPause | .Skip(_) | .Chapter(_) | .SeekTo(_) | .Aim { .. } | .Volume(_) | .VolumeHeld(_) | .Louder(_) | .Mute | .Full | .OpenMenu(_) | .PickCaptions(_) | .PickSound(_) | .InStereo(_) }
+pub fn Msg.wakes_film(m: Msg) -> bool { m is .Moved | .PlayPause | .Skip(_) | .Chapter(_) | .SeekTo(_) | .Aim { .. } | .Volume(_) | .VolumeHeld(_) | .Louder(_) | .Mute | .Full | .OpenMenu(_) | .PickCaptions(_) | .PickSound(_) | .PickQuality(_) | .InStereo(_) }
 
 /// The first things to do: who the add-ons are.
 pub fn App.begin(mut a: App) { a.engine_gone_at = a.now; for x in a.addons({ x => x.catalogs }) { a.jobs.push(.Manifest { base: x.base.clone() }) } }
@@ -173,7 +177,7 @@ pub fn App.hear(mut a: App, msg: Msg) {
         .PlayOn(t) => { a.open_title(t); if !a.desk.is_empty() { a.desk[0].plays = true; a.play_on() } }
         .Sources { video } => a.list_sources(video)
         .CloseSources => a.close_sources()
-        .PlaySource(s) => { if !a.shows_film() { a.float.on = false }; a.play_source(s) }
+        .PlaySource(s) => { let listed = !a.shows_film(); if listed { a.float.on = false }; a.play_source(s, listed) }
         .Save(t) => { let on = a.library.toggle_saved(t, a.wall); a.save_library(); a.tell(if on { "Saved to your library." } else { "Removed from your library." }) }
         .Follow(t) => a.let_be(t)
         .Keep { title, video } => a.keep_this(title, video)
@@ -184,6 +188,7 @@ pub fn App.hear(mut a: App, msg: Msg) {
             a.save_library()
         }
         .Moved => if a.is_watching() { a.watch[0].moved = a.now }
+        .Dragged(on) => if a.is_watching() { a.watch[0].dragged = on }
         .PlayPause => a.play_pause()
         .Skip(by) => if a.is_watching() { a.seek(a.watch[0].time + by) }
         .Chapter(on) => if a.is_watching() && a.watch[0].chapter_beside(on) is .Some(to) { a.seek(to) }
@@ -207,6 +212,7 @@ pub fn App.hear(mut a: App, msg: Msg) {
         .OpenMenu(m) => a.open_menu(m)
         .PickCaptions(c) => { a.keep_captions(c); a.pick_captions(c); if c == .Off && a.is_watching() { a.watch[0].menu = .Closed } }
         .PickSound(n) => a.pick_sound(n)
+        .PickQuality(q) => a.pick_quality(q)
         .CastTo(d) => a.cast_to(d)
         .AirPlay => a.ask_airplay()
         .InStereo(on) => a.play_in_stereo(on)
@@ -419,18 +425,6 @@ priv fn App.list_sources(mut a: App, video: str) {
     a.desk[0].listing = true
 }
 
-/// Somebody picked a source, before the film or in the middle of it.
-priv fn App.play_source(mut a: App, s: bloodstream.core.Source) {
-    if !a.is_watching() {
-        if a.desk.is_empty() { return }
-        let (title, video) = (a.desk[0].title.clone(), a.desk[0].video.clone())
-        a.watch_video(title, video)
-    }
-    if !a.desk.is_empty() { a.desk[0].listing = false }
-    a.watch[0].failed = []
-    a.open_source(s)
-}
-
 // ---- the film
 
 priv fn App.play_pause(mut a: App) {
@@ -479,7 +473,7 @@ priv fn App.aim(mut a: App, at: Option<f32>, held: bool) {
 }
 
 priv fn App.open_menu(mut a: App, m: Menu) {
-    if !a.is_watching() || m is .Cast && !a.can.cast { return }
+    if !a.is_watching() || m is .Cast && !a.can.cast || m is .Quality && a.watch[0].menu != m && !a.can_change_quality() { return }
     a.watch[0].moved = a.now
     a.watch[0].menu = if a.watch[0].menu == m { .Closed } else { m }
     if a.watch[0].menu is .Cast { a.watch[0].looking = true; a.jobs.push(.Devices); a.fetch_along() }
@@ -499,6 +493,7 @@ priv fn App.pick_sound(mut a: App, n: u64) {
 priv fn App.set(mut a: App, which: Setting, word: str) {
     match which {
         .Quality => a.settings.quality = match word { "4K" => .P2160, "720p" => .P720, "480p" => .P480, _ => .P1080 }
+        .Size => a.settings.size = bloodstream.core.Size.named(word)
         .Subtitles => a.settings.subtitles = word.clone()
         .Letters => a.settings.letters = bloodstream.core.Letters.named(word)
         .Speech => a.settings.speech = word.clone()

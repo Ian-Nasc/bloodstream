@@ -1,4 +1,4 @@
-/// The menus over a film: subtitles and sound, the televisions to send it to, and the other sources.
+/// The menus over a film: subtitles and sound, the televisions to send it to, the quality, and the other sources.
 namespace bloodstream
 
 priv const MENU_W: f32 = 250.0
@@ -23,6 +23,7 @@ priv fn draw_menu(a: App, w: Watching, mut v: ui.View<Msg>) {
             match w.menu {
                 .Captions => captions_menu(a, w, mut v)
                 .Cast => cast_menu(a, w, mut v)
+                .Quality => quality_menu(a, mut v)
                 .Sources => sources_menu(a, w, mut v)
                 .Closed => {}
             }
@@ -36,6 +37,7 @@ priv fn menu_width(a: App, w: Watching) -> f32 {
     let inner = match w.menu {
         .Captions => if sounds > 1 || a.in_stereo() is .Some(_) { 2.0 * MENU_W - 24.0 } else { MENU_W }
         .Cast => CAST_W
+        .Quality => MENU_W
         .Sources => std.num.min(400.0, a.width - 2.0 * SIDE - 20.0)
         .Closed => return 0.0
     }
@@ -148,6 +150,17 @@ priv fn airplay_row(a: App, mut v: ui.View<Msg>) {
             line(mut v, "about", a.airplay_words(), (SMALL, CINEMA.faint), CAST_W - if a.is_on_airplay() || a.awaits_airplay() { 72.0 } else { 46.0 })
         }
         if a.is_on_airplay() { symbol(mut v, "on", .Check, CINEMA.text) } else if a.awaits_airplay() { ui.kit.spinner(mut v, "turning", 13.0, CINEMA.soft) }
+    }
+}
+
+// ---- the quality
+
+/// The same rows whether another one is another source or inside the address that plays: see `quality.blood`.
+priv fn quality_menu(a: App, mut v: ui.View<Msg>) {
+    let all = a.qualities()
+    v.col("quality", ui.Box { w: .Fixed { pt: MENU_W }, gap: 1.0 }) { mut v =>
+        menu_heading(mut v, "heading", "Quality")
+        for i in 0..all.len() { choice(mut v, i, (all[i].name.clone(), all[i].about.clone()), all[i].on, a.cinema(), .PickQuality(all[i].quality)) }
     }
 }
 

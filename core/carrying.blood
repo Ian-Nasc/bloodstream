@@ -15,6 +15,7 @@ pub struct Carried {
 @derive(Eq, std.Json)
 pub struct Manner {
     pub quality: Quality = .P1080
+    pub size: Size = .Balanced
     pub subtitles: str = "eng"
     pub speech: str = "eng"
     pub screen: Screen = .Here
@@ -49,7 +50,7 @@ priv const LONGEST: u64 = 4000
 
 /// What goes into the file. What is kept for a trip stays, since its films do, and so does how fast the line here is.
 pub fn Carried.of(l: Library, s: Settings) -> Carried {
-    let settings = Manner { quality: s.quality, subtitles: s.subtitles.clone(), speech: s.speech.clone(), screen: s.screen, goes_on: s.goes_on, skips: s.skips, look: s.look, density: s.density, letters: s.letters, room: s.room, addons: s.addons.clone() }
+    let settings = Manner { quality: s.quality, size: s.size, subtitles: s.subtitles.clone(), speech: s.speech.clone(), screen: s.screen, goes_on: s.goes_on, skips: s.skips, look: s.look, density: s.density, letters: s.letters, room: s.room, addons: s.addons.clone() }
     Carried { bloodstream: CARRIED, library: Library { entries: l.entries.clone() }, settings }
 }
 
@@ -105,6 +106,7 @@ priv fn Entry.join(mut e: Entry, move other: Entry) {
     // Whether they are pictures belongs to the language that was chosen.
     if e.captions.is_empty() { e.captions = other.captions.clone(); e.pictures = other.pictures }
     if e.sound.is_empty() { e.sound = other.sound.clone() }
+    if e.kin.is_empty() { e.kin = other.kin.clone() }
     let at: Map<str, u64> = Map.new()
     for i in 0..e.watches.len() { at.insert(e.watches[i].video.clone(), i) }
     for w in move other.watches {
@@ -118,7 +120,7 @@ priv fn Entry.join(mut e: Entry, move other: Entry) {
 /// What can be believed of an entry of a file, or nothing when it names no title. A number that no film has would stop the pages that count
 /// with it.
 priv fn Entry.checked(move e: Entry, now: i64) -> Option<Entry> {
-    if e.title.id.is_empty() || !is_short([e.title.id.clone(), e.title.name.clone(), e.title.year.clone(), e.title.poster.clone(), e.title.from.clone(), e.captions.clone(), e.sound.clone()]) { return .None }
+    if e.title.id.is_empty() || !is_short([e.title.id.clone(), e.title.name.clone(), e.title.year.clone(), e.title.poster.clone(), e.title.from.clone(), e.captions.clone(), e.sound.clone(), e.kin.clone()]) { return .None }
     e.title.rating = std.num.min(e.title.rating, 100)
     e.saved_at = std.num.clamp(e.saved_at, 0, now)
     e.credits = seconds_of(e.credits, 3600.0)
@@ -142,6 +144,7 @@ priv fn seconds_of(n: f64, most: f64) -> f64 { if n >= 0.0 && n <= most { n } el
 pub fn Settings.join(mut s: Settings, other: Manner) -> u64 {
     let first = Settings {}
     if s.quality == first.quality && other.quality != .Unknown { s.quality = other.quality }
+    if s.size == first.size { s.size = other.size }
     if s.subtitles == first.subtitles && other.subtitles.len() <= 12 { s.subtitles = other.subtitles.clone() }
     if s.speech == first.speech && !other.speech.is_empty() && other.speech.len() <= 12 { s.speech = other.speech.clone() }
     if s.screen == first.screen { s.screen = other.screen }

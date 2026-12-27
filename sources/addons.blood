@@ -196,6 +196,8 @@ priv fn read_stream(from: str, s: std.json.Cursor) -> Option<bloodstream.core.So
     // What the quality is can be in any of them.
     let facts = bloodstream.core.Facts.from_name("$label $about $file_name")
     facts.container = bloodstream.core.Container.from_name(name)
+    // An address often says it where the name does not.
+    if facts.container is .Unknown && !is_torrent { facts.container = bloodstream.core.Container.from_name(url.split("#")[0].split("?")[0]) }
     let trackers = [t[8..].clone() for t in texts(s, "sources") if t.starts_with("tracker:")]
     let file: Option<u32> = match (try s.opt_u64("fileIdx")) { .Ok(.Some(n)) => .Some(n.to_u32()), _ => .None }
     let out = bloodstream.core.Source { name, from: from.clone(), hash: if is_torrent { hash } else { "" }, file, file_name, url: if is_torrent { "" } else { url }, trackers, seeders: marked_seeders(about), bytes: size, facts }

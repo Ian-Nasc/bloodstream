@@ -419,6 +419,7 @@ priv fn obey(mut a: App, mut r: ui.app.Runner<Win, Msg>, mut screen: Screen, o: 
         .Seek(to) => if !screen.player.is_empty() { screen.player[0].seek(to); screen.sent_at = a.now }
         .Look(at) => if !screen.player.is_empty() { screen.player[0].look(at) }
         .Volume => if !screen.player.is_empty() { screen.player[0].set_volume(a.volume); screen.player[0].set_muted(a.muted) }
+        .Limit(size) => if !screen.player.is_empty() { screen.player[0].limit(size) }
         .Close => while !screen.player.is_empty() { close_player(mut screen, mut r) }
         .Beam { url, start } => if !hand_over(mut screen, url, start) { a.refuse_film() }
         .AskBeam => if !ask_where(mut r, mut screen) { a.refuse_list() }
@@ -587,6 +588,7 @@ priv fn follow_film(mut a: App, mut r: ui.app.Runner<Win, Msg>, mut screen: Scre
     if !going && screen.sent_at > 0 { screen.jumps.push(a.now - screen.sent_at); screen.sent_at = 0 }
     if a.now - screen.followed < FOLLOW_NS || !a.is_watching() { return changed }
     screen.followed = a.now
+    if screen.player[0].sizes() is .Some(all) { a.take_inside(move all) }
     let p = screen.player[0]
     a.follow(p.state(), p.time(), p.length())
     if a.is_watching() { a.watch[0].ahead = p.ahead() }

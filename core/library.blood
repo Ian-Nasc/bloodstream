@@ -14,7 +14,7 @@ pub struct Watch {
     pub finished: bool = false
     /// When it was last watched, in seconds since 1970.
     pub at: i64 = 0
-    /// What it was played from, to go on with the same release.
+    /// What it was played from, or what somebody picked for it, by `Source.key`: it goes on with the same release.
     pub source: str = ""
     /// Marked as seen by hand, and never played here. It says nothing of where somebody is.
     pub ticked: bool = false
@@ -38,6 +38,8 @@ pub struct Entry {
     pub given_up: bool = false
     /// They chose subtitles that are pictures, where there may have been text in the same language.
     pub pictures: bool = false
+    /// Of a show: whose release somebody picked by hand, and in which quality. See `Source.kin`.
+    pub kin: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -94,6 +96,17 @@ pub fn Library.note(mut l: Library, title: Title, now: Watch) {
     if l.entries[i].watches[k].is_begun() { l.entries[i].given_up = false }
 }
 
+/// Somebody picked `source` for something that they have watched some of. It plays from that the next time too, also when it did not come
+/// to play now.
+pub fn Library.keep_source(mut l: Library, id: str, video: str, source: str) {
+    let .Some(i) = l.entry(id) else { return }
+    let .Some(k) = l.entries[i].watches.find_index({ w => w.video == video }) else { return }
+    if l.entries[i].watches[k].source == source { return }
+    l.entries[i].watches[k].source = source.clone()
+    // By how much its subtitles were moved belongs to the one before.
+    l.entries[i].watches[k].shift = 0.0
+}
+
 /// Marks a film or an episode as seen. `video` says which, and when that was.
 pub fn Library.mark_seen(mut l: Library, title: Title, video: Watch) {
     let i = l.entry_for(title)
@@ -134,6 +147,10 @@ pub fn Library.keep_captions(mut l: Library, title: Title, language: str) { let 
 pub fn Library.likes_pictures(l: Library, id: str) -> bool { if l.entry(id) is .Some(i) { l.entries[i].pictures } else { false } }
 pub fn Library.keep_pictures(mut l: Library, title: Title, on: bool) { let i = l.entry_for(title); l.entries[i].pictures = on }
 pub fn Library.keep_sound(mut l: Library, title: Title, language: str) { let i = l.entry_for(title); l.entries[i].sound = language.clone() }
+
+/// Whose releases of this show somebody likes, or nothing.
+pub fn Library.kin(l: Library, id: str) -> str { if l.entry(id) is .Some(i) { l.entries[i].kin.clone() } else { "" } }
+pub fn Library.keep_kin(mut l: Library, title: Title, kin: str) { let i = l.entry_for(title); l.entries[i].kin = kin.clone() }
 
 /// Saves a title, or lets go of it. Says whether it is saved now.
 pub fn Library.toggle_saved(mut l: Library, title: Title, at: i64) -> bool {

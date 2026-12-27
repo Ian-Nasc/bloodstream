@@ -36,10 +36,15 @@ The first time it looks for televisions, macOS may ask whether Bloodstream may f
 This page describes the newest code. The download is version 0.1.6, and this came after it. To have it now, build it yourself.
 
 - **Faster jumps,** on a Mac and if you turn them on: a small copy of the film shows a picture at once, wherever you jump, until the good one is there.
+- **The quality** can be changed while a film plays.
 - **Channel lists:** paste one into Settings, and its channels show under Live.
 - **Channels that come as one endless stream,** as television itself sends them, play on a Mac too.
 - **MP2,** the sound of much of Europe’s television, plays on a Mac, also in an MKV.
 - **Channels and films from a web address** that want to be asked in a certain way, as some add-ons say, now play.
+- **Dragging over a film** no longer pauses it. Only a press does.
+- **The source you picked** for a film or an episode is the one it plays from the next time too, and the next episode comes from the same people’s release.
+- **Files of a sensible size:** Play no longer takes the largest that your connection carries. You can have that back in Settings, or smaller ones.
+- **Fakes that are only a still picture** are passed over.
 
 ### Linux
 
@@ -84,9 +89,11 @@ One thing before that: Bloodstream has no films of its own. It comes with a few 
 
 - **Go on where you stopped.** Home begins with what you were in the middle of, and says how much is left. Return goes on with it.
 - **Browse** what is popular in films and shows, by list and by genre. The page of a title says what it is about and who made it, and shows more like it.
-- **The best source, picked for you.** Bloodstream takes the best picture that your connection carries without a stop, in the quality and the language you chose. How fast your connection is, it learns from the films you watch.
+- **The best source, picked for you.** In the quality and the language you chose, Bloodstream takes a file of a sensible size that many people have: some 3 to 5 GB for a film of two hours in 1080p, and 1 to 2 GB for an episode of 45 minutes, or less in H.265. Would you rather have small files, or the best picture that your connection carries? Choose it in **Settings**. How fast your connection is, it learns from the films you watch.
 - **Or pick it yourself.** Every source says in plain words what you get: the picture, the size, and how many people have it. You can narrow them to a quality or a language.
-- **A source that does not play is no dead end.** The next one is tried by itself.
+- **Change the quality while you watch.** Press Q or the HD button, and the film goes on from the same place. If the other quality does not play, you are back where you were.
+- **A source that does not play is no dead end.** The next one is tried by itself. So it is with a fake that is only a still picture as long as the film.
+- **The same source the next time.** A film or an episode goes on from the source it played from last, or that you picked for it, also when another one is better. Pick one for an episode, and the next episode comes from the same people’s release, if they have one.
 
 ### Watching
 
@@ -96,7 +103,7 @@ One thing before that: Bloodstream has no films of its own. It comes with a few 
 </p>
 
 - **Jump anywhere.** The picture follows while you hold the bar. A part that is not here yet begins once two seconds of it are.
-- **Jump faster still.** Turn on **Faster jumps** in **Settings**, and Bloodstream fetches a small copy of the film beside the good one. The small one is there first, at the start and after a jump, and the good one takes over some seconds later, where the film cuts if it can. Tried with a short film from real people, the first picture came after one to three and a half seconds instead of three and a half to five and a half, and 13 of 15 jumps took about a tenth of a second or less, the slowest 1.3 seconds, instead of one to two seconds. It is off to begin with, since no long film was tried yet. It takes up to a third more data. It does nothing for a film without a small copy that fits, or for one in HDR.
+- **Jump faster still.** Turn on **Faster jumps** in **Settings**, and Bloodstream fetches a small copy of the film beside the good one. The small one is there first, at the start and after a jump, and the good one takes over some seconds later, where the film cuts if it can. Tried with a short film from real people, the first picture came after one to three and a half seconds instead of three and a half to five and a half, and 13 of 15 jumps took about a tenth of a second or less, the slowest 1.3 seconds, instead of one to two seconds. It is off to begin with, since no long film was tried yet. It takes up to a third more data. It does nothing for a film without a small copy that fits, or for one in HDR: of 53 popular titles, 48 have one if you choose **Best picture**, and 38 with **Balanced**, where a jump has less to fetch anyway.
 - **Undo a jump.** Command-Z goes back to where a far one began.
 - **Chapters** show on the bar with their names.
 - **Skip the intro or the recap** of an episode with Return. Where the file does not say where it is, a list that people make together does, for some 3,900 shows. Or have intros, recaps and credits skipped **by themselves:** choose that in **Settings**. Command-Z goes back when it was wrong.
@@ -213,6 +220,7 @@ This is new, and was tried with two copies on one computer. Please [tell how it 
 | `[` and `]` | Subtitles sooner or later |
 | F, P, T | Full screen, small window, television |
 | N, Shift-N | The next episode, and the one before |
+| Q | The quality, when there is another one |
 | S | Other sources |
 | W | Watch together: copy an invite |
 

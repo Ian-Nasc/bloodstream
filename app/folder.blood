@@ -47,7 +47,8 @@ pub fn Films.list(f: Films) -> Vec<Shelved> needs { std.sys.Fs } {
 
 /// The 8 letters at the end of a name that the engine gave, or nothing for any other name.
 pub fn hash8_of(name: str) -> Option<str> {
-    if name.starts_with(".") || name.len() < 10 || name.contains("/") { return .None }
+    // The folder can be one that somebody chose, with names in any language, whose letters are more than one byte.
+    if name.starts_with(".") || name.len() < 10 || name.contains("/") || !name.is_char_boundary(name.len() - 9) { return .None }
     let tail = name[name.len() - 9..].clone()
     if !tail.starts_with("-") { return .None }
     let letters = std.text.lower(tail[1..].clone())

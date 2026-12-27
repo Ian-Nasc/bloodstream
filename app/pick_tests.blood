@@ -55,7 +55,7 @@ priv fn Used.go(mut u: Used, ways: [Way]) { for w in ways { u.say(.Step(w)) } }
 priv fn Used.on(u: Used) -> str {
     match u.a.means {
         .Some(.Open(t)) => "open ${t.name}", .Some(.Play { title, video }) => "play ${title.name} $video", .Some(.Go(s)) => "go ${s.word()}", .Some(.Genre(g)) => "genre $g", .Some(.List(i)) => "list $i"
-        .Some(.PlaySource(_)) => "source", .Some(.Choose { word, .. }) => "choose $word", .Some(.Unfold(_)) => "unfold", .Some(.Season(n)) => "season $n", .Some(.PickCaptions(_)) => "captions", .Some(.PickSound(_)) => "sound"
+        .Some(.PlaySource(_)) => "source", .Some(.Choose { word, .. }) => "choose $word", .Some(.Unfold(_)) => "unfold", .Some(.Season(n)) => "season $n", .Some(.PickCaptions(_)) => "captions", .Some(.PickSound(_)) => "sound", .Some(.PickQuality(q)) => "quality ${(q ?? .Unknown).words()}"
         .Some(.Save(_)) => "save", .Some(.Sources { .. }) => "sources", .Some(.Search(w)) => "search $w", .Some(.CloseSources) => "close", .Some(.Back) => "back", .Some(_) => "something", .None => "nothing"
     }
 }
@@ -90,7 +90,7 @@ test "arrows go through the first page, turn a row at its end, and reach the col
 }
 
 test "every page and sheet has a pick from the start, and it is what one most likely wants" {
-    for (name, wants) in [("films", "open The General"), ("search", "open"), ("library", "open"), ("settings", "choose 4K"), ("film", "play"), ("show", "play"), ("sources", "source"), ("many", "source"), ("captions", "captions")] {
+    for (name, wants) in [("films", "open The General"), ("search", "open"), ("library", "open"), ("settings", "choose 4K"), ("film", "play"), ("show", "play"), ("sources", "source"), ("many", "source"), ("captions", "captions"), ("quality", "quality 1080p")] {
         let u = use_sample(name)
         assert "$name: ${u.on().starts_with(wants)} ${u.on()}" == "$name: true ${u.on()}"
     }

@@ -95,7 +95,7 @@ pub fn Relay.prepare_while(r: Relay, o: Order, keep: () -> bool) -> Playable nee
         // Its length, and the chapters that an MP4 keeps in its `moov`, come for free with it.
         let length = match found { .Some(m) => bloodstream.media.seconds_in(m), .None => 0.0 }
         let chapters: Vec<Chapter> = match found { .Some(m) => chapters_of(bloodstream.media.chapters_in(m), 0, length, o.language), .None => [] }
-        return Playable { key: "${o.hash}-${o.file}", url: r.url("${o.hash}-${o.file}", "film.mp4"), length, chapters }
+        return Playable { key: "${o.hash}-${o.file}", url: r.url("${o.hash}-${o.file}", "film.mp4"), length, chapters, still: match found { .Some(m) => bloodstream.media.is_still_mp4(m), .None => false } }
     }
     if !bloodstream.media.is_matroska(first) {
         // Such as an AVI. What is in it, only the player will know.
@@ -110,7 +110,7 @@ pub fn Relay.prepare_while(r: Relay, o: Order, keep: () -> bool) -> Playable nee
 /// Keeps `film`, to hand out its parts, and says how to play it.
 priv fn Relay.keep_film(r: Relay, film: Film, o: Order) -> Playable {
     let (sounds, captions) = choices(film.header, o)
-    let p = Playable { key: film.key.clone(), url: if o.whole { r.url("${o.hash}-${o.file}", "film.mp4") } else { r.url(film.key, "film.m3u8") }, length: bloodstream.media.seconds_of(film.parts, film.header.tick_ns), sounds, sound: choose_sound(film.header, o) ?? 0, captions, chapters: film.chapters(), shape: film.shape(), listens: film.listens() }
+    let p = Playable { key: film.key.clone(), url: if o.whole { r.url("${o.hash}-${o.file}", "film.mp4") } else { r.url(film.key, "film.m3u8") }, length: bloodstream.media.seconds_of(film.parts, film.header.tick_ns), sounds, sound: choose_sound(film.header, o) ?? 0, captions, chapters: film.chapters(), shape: film.shape(), listens: film.listens(), still: film.is_still() }
     let there = r.door.with_mutex { mut d => d.key.clone() }
     r.films.with_mutex { mut all =>
         all.retain({ f => f.key != film.key })

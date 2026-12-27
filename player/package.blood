@@ -14,6 +14,7 @@ Package {
             "playerWithPlayerItem:", "processInfo", "removeOutput:", "replaceCurrentItemWithPlayerItem:", "seekToTime:toleranceBefore:toleranceAfter:"
             "setMuted:", "setPreferredForwardBufferDuration:", "setRate:", "setVolume:", "status", "timeControlStatus"
             "mpv_*", "strdup", "strlen", "free", "memcpy"
+            "loadValuesAsynchronouslyForKeys:completionHandler:", "presentationSize", "setPreferredMaximumResolution:", "statusOfValueForKey:error:", "variants", "videoAttributes"
             "tracks", "loadedTimeRanges", "CMTimeRangeValue", "assetTrack", "mediaType", "isEnabled", "isPlayable"
             "AVPlayerLayer", "AVRoutePickerView", "NSButton", "NSColor", "addObserver:forKeyPath:options:context:", "addSubview:positioned:relativeTo:", "asset", "blood_mac_nswindow"
             "bloodstream_player_*", "bounds", "clearColor", "contentView", "defaultOption", "initWithFrame:", "isExternalPlaybackActive", "isFlipped", "isKindOfClass:", "isMuted"

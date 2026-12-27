@@ -202,6 +202,33 @@ test "pressing the film pauses it, and pressing it twice is full screen" {
     assert b.full && !b.watch[0].paused
 }
 
+test "dragging over the film is no press: it neither pauses it nor closes a menu, also when the pointer comes back" {
+    let far: [(f32, f32)] = [(700.0, 420.0)]
+    let back: [(f32, f32)] = [(700.0, 420.0), (590.0, 380.0)]
+    for way in [far, back] {
+        for name in ["playing", "captions"] {
+            let a = film_at(name)
+            let w = film_scene(a)
+            let menu = a.watch[0].menu
+            let (x, y): (f32, f32) = (590.0, 380.0)
+            act(mut w, mut a, .Down { x, y })
+            for (to_x, to_y) in way { x = to_x; y = to_y; act(mut w, mut a, .Move { x, y }) }
+            act(mut w, mut a, .Up { x, y })
+            assert !a.watch[0].paused && a.watch[0].menu == menu && last_order(a) is .None
+        }
+    }
+    // A hand that shakes a little still presses, and so does the press after a drag.
+    let a = film_at("playing")
+    let w = film_scene(a)
+    act(mut w, mut a, .Down { x: 200.0, y: 300.0 })
+    act(mut w, mut a, .Up { x: 400.0, y: 300.0 })
+    assert !a.watch[0].paused
+    act(mut w, mut a, .Down { x: 200.0, y: 300.0 })
+    act(mut w, mut a, .Move { x: 202.0, y: 301.0 })
+    act(mut w, mut a, .Up { x: 202.0, y: 301.0 })
+    assert a.watch[0].paused && !a.full
+}
+
 test "the stalled sign waits half a second, so that a jump does not blink" {
     let a = film_at("playing")
     a.watch[0].stalled = true

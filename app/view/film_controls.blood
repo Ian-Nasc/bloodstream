@@ -205,12 +205,13 @@ priv fn draw_moving(a: App, w: Watching, next: bool, mut v: ui.View<Msg>) {
     }
 }
 
-/// Subtitles, the television, the sources, keeping it, watching it with a friend, the small window and the whole screen.
+/// Subtitles, the television, the quality, the sources, keeping it, watching it with a friend, the small window and the whole screen.
 priv fn right_tools(a: App, w: Watching) -> Vec<Tool> {
     let casting = w.stage is .Casting
     let out: Vec<Tool> = []
     if has_choices(w) { out.push(Tool { key: "captions", mark: if w.captions == .Off { .Words } else { .WordsOn }, name: "Subtitles", cap: "C", msg: .OpenMenu(.Captions), open: w.menu == .Captions }) }
     if a.can.cast && !w.is_live() { out.push(Tool { key: "cast", mark: .Screen, name: "Play on a television", cap: "T", msg: .OpenMenu(.Cast), open: w.menu == .Cast }) }
+    if a.can_change_quality() { out.push(Tool { key: "quality", mark: .Quality, name: "Quality", cap: "Q", msg: .OpenMenu(.Quality), open: w.menu == .Quality }) }
     if w.sources.len() > 1 { out.push(Tool { key: "sources", mark: .Stack, name: "Other sources", cap: "S", msg: .OpenMenu(.Sources), open: w.menu == .Sources }) }
     if !w.is_live() && w.source is .Some(s) && !s.hash.is_empty() { let kept = a.library.kept_at(w.video) is .Some(_); out.push(Tool { key: "keep", mark: if kept { .Kept } else { .Keep }, name: if kept { "Kept for a trip" } else { "Keep for a trip" }, cap: "", msg: .Keep { title: w.title.clone(), video: w.video.clone() } }) }
     if a.can_gather() || !a.together.is_empty() { out.push(Tool { key: "together", mark: .Friends, name: a.together_words(), cap: "W", msg: .Together, open: !a.together.is_empty() }) }

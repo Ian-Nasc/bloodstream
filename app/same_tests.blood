@@ -1,0 +1,184 @@
+/// The source that a film or an episode plays from, the next time and the time after that.
+namespace bloodstream
+
+priv const AGAIN: str = "tt1"
+
+priv fn a_film() -> bloodstream.core.Title { bloodstream.core.Title { id: AGAIN.clone(), name: "Film" } }
+
+priv fn release_of(name: str, letter: str) -> bloodstream.core.Source {
+    let hash: str = ""
+    for _ in 0..40u64 { hash.push(letter) }
+    bloodstream.core.Source { name: name.clone(), hash, seeders: .Some(50), bytes: 2_000_000_000, facts: bloodstream.core.Facts.from_name(name) }
+}
+
+/// The best is the first of them.
+priv fn both() -> Vec<bloodstream.core.Source> { [release_of("Film 1080p WEB", "a"), release_of("Film 720p WEB", "b")] }
+
+/// An app with two add-ons that have sources.
+priv fn with_two() -> App {
+    let a = App { now: 1_000_000_000_000, wall: 1_798_000_000, today: "2026-12-26", engine_up: true }
+    a.settings.addons = [bloodstream.core.Addon { base: "https://one", name: "One", streams: true }, bloodstream.core.Addon { base: "https://two", name: "Two", streams: true }]
+    a
+}
+
+/// Presses Play, and has the add-ons answer with `all`.
+priv fn App.play_from(mut a: App, all: Vec<bloodstream.core.Source>) {
+    a.hear(.Play { title: a_film(), video: AGAIN })
+    a.land(.Streams { base: "https://one", video: AGAIN, sources: all.clone() })
+    a.land(.Streams { base: "https://two", video: AGAIN, sources: [] })
+}
+
+/// The engine opened what was asked for, and it plays to `time`.
+priv fn App.runs_to(mut a: App, time: f64) {
+    a.open_now()
+    a.follow(.Playing, time, 6000.0)
+}
+priv fn App.open_now(mut a: App) { a.land(.Opened { try_number: a.watch[0].try_number, file: 0, film: .Ok(bloodstream.relay.Playable { key: "k", url: "http://127.0.0.1:1/s/k/film.m3u8", length: 6000.0 }) }) }
+
+priv fn App.plays_name(a: App) -> str { if a.is_watching() && a.watch[0].source is .Some(s) { s.name.clone() } else { "" } }
+
+test "a source that somebody picked is the one it plays from the next time, though another is better" {
+    let a = with_two()
+    a.play_from(both())
+    assert a.plays_name() == "Film 1080p WEB"
+    a.runs_to(900.0)
+    a.watch[0].shift = 0.5
+    a.hear(.PlaySource(both()[1].clone()))
+    a.runs_to(910.0)
+    a.hear(.CloseFilm)
+    // Out and in, and out and in again.
+    for _ in 0..2u64 {
+        a.play_from(both())
+        assert a.plays_name() == "Film 720p WEB" && a.watch[0].start == 910.0
+        a.runs_to(910.0)
+        // By how much the subtitles were moved belonged to the other one.
+        assert a.watch[0].shift == 0.0
+        a.hear(.CloseFilm)
+    }
+    // And back to the first, when that is what they pick.
+    a.play_from(both())
+    a.runs_to(920.0)
+    a.hear(.PlaySource(both()[0].clone()))
+    a.hear(.CloseFilm)
+    a.play_from(both())
+    assert a.plays_name() == "Film 1080p WEB"
+}
+
+test "the source from last time is not kept waiting for add-ons that are slow" {
+    let a = with_two()
+    a.play_from(both())
+    a.hear(.PlaySource(both()[1].clone()))
+    a.runs_to(900.0)
+    a.hear(.CloseFilm)
+    a.hear(.Play { title: a_film(), video: AGAIN })
+    a.land(.Streams { base: "https://one", video: AGAIN, sources: [both()[1].clone()] })
+    assert a.watch[0].stage is .Opening && a.plays_name() == "Film 720p WEB"
+    // What comes later still finds its place in the list.
+    a.land(.Streams { base: "https://two", video: AGAIN, sources: [both()[0].clone()] })
+    assert a.plays_name() == "Film 720p WEB" && [s.name.clone() for s in a.watch[0].sources] == ["Film 1080p WEB", "Film 720p WEB"]
+}
+
+test "when the source from last time is gone or will not play, another one is taken, and that is the one from then on" {
+    let a = with_two()
+    let third = release_of("Film 480p WEB", "c")
+    a.play_from([both()[0].clone(), both()[1].clone(), third.clone()])
+    a.hear(.PlaySource(third.clone()))
+    a.runs_to(900.0)
+    a.hear(.CloseFilm)
+    a.play_from(both())
+    assert a.plays_name() == "Film 1080p WEB"
+    // Left before it played: nothing is known of it yet, so the one from last time still counts.
+    a.open_now()
+    a.follow(.Loading, 0.0, 6000.0)
+    a.hear(.CloseFilm)
+    a.play_from([both()[0].clone(), third.clone()])
+    assert a.plays_name() == third.name
+    a.land(.Opened { try_number: a.watch[0].try_number, file: 0, film: .Err(.Away) })
+    assert a.plays_name() == "Film 1080p WEB"
+    a.runs_to(901.0)
+    a.hear(.CloseFilm)
+    a.play_from([both()[0].clone(), third.clone()])
+    assert a.plays_name() == "Film 1080p WEB"
+}
+
+test "what was filmed in a cinema gives way to a real release that came out since" {
+    let a = with_two()
+    let camera = release_of("Film 1080p HDCAM", "d")
+    a.play_from([camera.clone()])
+    a.runs_to(900.0)
+    a.hear(.CloseFilm)
+    a.hear(.Play { title: a_film(), video: AGAIN })
+    a.land(.Streams { base: "https://one", video: AGAIN, sources: [camera.clone()] })
+    assert a.watch[0].stage is .Finding
+    a.land(.Streams { base: "https://two", video: AGAIN, sources: both() })
+    assert a.plays_name() == "Film 1080p WEB"
+}
+
+test "the page of a title offers the source from last time first" {
+    let a = sample("many") ?? App {}
+    let (title, video) = (a.desk[0].title.clone(), a.desk[0].video.clone())
+    let picked = a.desk[0].sources[40].clone()
+    assert best_source(a) == .Some(0) && count_caption(a, shown_sources(a), true).starts_with("The best 5 of 140")
+    a.library.note(title.clone(), bloodstream.core.Watch { video: video.clone(), position: 900.0, length: 6000.0, source: picked.key() })
+    assert best_source(a) == .Some(40) && shown_sources(a)[0] == 40 && shown_sources(a).len() == 140
+    assert count_caption(a, shown_sources(a), true) == "The one from last time, then the best of 140"
+    assert count_caption(a, shown_sources(a), false) == "140 sources, the one from last time first"
+}
+
+test "a source picked on the page of one title is not taken for the film that floats beside it" {
+    let a = sample("beside") ?? App {}
+    let floats = a.watch[0].video.clone()
+    let other = (sample("sources") ?? App {}).desk[0].clone()
+    other.title.id = "tt9"
+    other.video = "tt9"
+    let picked = other.sources[1].clone()
+    assert a.floats() && other.video != floats
+    a.desk = [other.clone()]
+    a.hear(.PlaySource(picked.clone()))
+    assert a.watch[0].video == other.video && a.plays_name() == picked.name && a.shows_film()
+    assert !(a.library.watch(other.title.id, floats) is .Some(_))
+}
+
+test "a still picture is no film: the next source is taken, unless somebody picked it by hand" {
+    let a = with_two()
+    a.play_from(both())
+    let still = bloodstream.relay.Playable { key: "k", url: "http://127.0.0.1:1/s/k/film.m3u8", length: 6000.0, still: true }
+    a.land(.Opened { try_number: a.watch[0].try_number, file: 0, film: .Ok(still.clone()) })
+    assert a.plays_name() == "Film 720p WEB" && a.watch[0].stage is .Opening && a.notice.contains("only a still picture")
+    a.runs_to(900.0)
+    // It says so in the list, and whoever wants it all the same gets it.
+    assert a.watch[0].failed == [both()[0].key()]
+    a.hear(.PlaySource(both()[0].clone()))
+    a.land(.Opened { try_number: a.watch[0].try_number, file: 0, film: .Ok(still.clone()) })
+    assert a.plays_name() == "Film 1080p WEB" && a.watch[0].stage is .Playing
+}
+
+priv fn an_episode(n: u64, maker: str, letter: str) -> bloodstream.core.Source { release_of("Show.S01E0$n.1080p.WEB.H264-$maker", letter) }
+
+test "the next episode comes from the people whose release was picked for this one" {
+    let a = with_two()
+    let t = bloodstream.core.Title { id: "tt2", kind: .Series, name: "Show" }
+    let play: fn(mut App, bloodstream.core.Title, str, Vec<bloodstream.core.Source>) -> () = { mut a, t, video, all =>
+        a.hear(.Play { title: t.clone(), video: video.clone() })
+        a.land(.Streams { base: "https://one", video: video.clone(), sources: all.clone() })
+        a.land(.Streams { base: "https://two", video: video.clone(), sources: [] })
+    }
+    let many = an_episode(1, "MANY", "a")
+    many.seeders = .Some(900)
+    play(mut a, t, "e1", [many.clone(), an_episode(1, "NTb", "b")])
+    assert a.plays_name().ends_with("MANY")
+    a.hear(.PlaySource(an_episode(1, "NTb", "b")))
+    a.runs_to(900.0)
+    a.hear(.CloseFilm)
+    let next = an_episode(2, "MANY", "c")
+    next.seeders = .Some(900)
+    play(mut a, t, "e2", [next.clone(), an_episode(2, "NTb", "d")])
+    assert a.plays_name().ends_with("E02.1080p.WEB.H264-NTb")
+    a.runs_to(900.0)
+    a.hear(.CloseFilm)
+    // Where they have none, or hardly anybody has theirs, it is the best again.
+    let alone = an_episode(3, "NTb", "e")
+    alone.seeders = .Some(2)
+    play(mut a, t, "e3", [next.clone(), alone])
+    assert a.plays_name().ends_with("MANY")
+}

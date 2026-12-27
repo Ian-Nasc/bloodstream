@@ -92,6 +92,8 @@ priv fn draw_watching(a: App, mut v: ui.View<Msg>, wide: f32) {
     let screen = match s.screen { .Here => "Here", .Iina => "IINA", .Vlc => "VLC", .Mpv => "mpv" }
     group(mut v, "watching", "Watching", ink) { mut v =>
         choice_row(mut v, "quality", ("Picture quality", "What Play picks by itself. A lower one starts sooner on a slow connection."), worded(.Quality, ["4K", "1080p", "720p", "480p"], s.quality.words()), wide, ink)
+        divider(mut v, "size line", ink)
+        choice_row(mut v, "size", ("Size of the file", "Balanced looks good and starts soon. Small starts sooner and takes less room. Best picture takes the largest your connection carries."), worded(.Size, [z.words() for z in bloodstream.core.SIZES], s.size.words()), wide, ink)
         if a.can.pair {
             divider(mut v, "faster line", ink)
             choice_row(mut v, "faster", ("Faster jumps", "A small copy of the film is fetched too, and shown until the good one is there. That takes up to a third more data, and more people see your address."), worded(.Faster, ["On", "Off"], if s.faster { "On" } else { "Off" }), wide, ink)

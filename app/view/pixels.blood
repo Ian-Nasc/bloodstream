@@ -10,15 +10,15 @@ pub enum Mark {
     LogoLight, LogoRed, Home, Films, Shows, Library, Live, Search, Gear
     Play, Pause, Next, Before, Back10, On10, Plus, Check, Info, Close, Trash, Again, Warn, List
     Left, Right, Down, Up
-    Mute, Low, Loud, Words, WordsOn, Screen, Stack, Larger, Smaller, Float, Laptop
+    Mute, Low, Loud, Words, WordsOn, Screen, Quality, Stack, Larger, Smaller, Float, Laptop
     Eye, EyeOn, Seen, SeenOn, Keep, Kept, Friends
 }
 
-pub const EVERY_MARK: [Mark; 45] = [
+pub const EVERY_MARK: [Mark; 46] = [
     .LogoLight, .LogoRed, .Home, .Films, .Shows, .Library, .Live, .Search, .Gear
     .Play, .Pause, .Next, .Before, .Back10, .On10, .Plus, .Check, .Info, .Close, .Trash, .Again, .Warn, .List
     .Left, .Right, .Down, .Up
-    .Mute, .Low, .Loud, .Words, .WordsOn, .Screen, .Stack, .Larger, .Smaller, .Float, .Laptop
+    .Mute, .Low, .Loud, .Words, .WordsOn, .Screen, .Quality, .Stack, .Larger, .Smaller, .Float, .Laptop
     .Eye, .EyeOn, .Seen, .SeenOn, .Keep, .Kept, .Friends
 ]
 

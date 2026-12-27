@@ -6,6 +6,9 @@ namespace bloodstream.tools.stream
 /// What is done with the film on the television, and how long to wait before each.
 priv const ORDERS_GAP_NS: u64 = 2_000_000_000
 
+/// So long a size of the picture may take to come.
+priv const SIZE_NS: u64 = 20_000_000_000
+
 /// Has the relay make the film of `order` ready for a television, sends its address to the stand-in, and uses every control. With the first
 /// subtitles inside the film, when it has some. Whether it played there.
 fn cast_trial(e: bloodstream.engine.Engine, relay: bloodstream.relay.Relay, order: bloodstream.relay.Order, log: Log) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, bloodstream.engine.Sockets, bloodstream.sound.Codecs } fails { Stop } {
@@ -82,10 +85,35 @@ fn play_address(url: str, log: Log) -> bool needs { std.sys.Stdio, bloodstream.p
     player.set_muted(true)
     player.set_volume(0.0)
     player.play()
-    let seen = try { looks(mut player, from, log)? } catch { why => { player.close(); fail why } }
+    let seen = try { let s = looks(mut player, from, log)?; every_size(mut player, log)?; s } catch { why => { player.close(); fail why } }
     player.close()
     log.say("in short: the first picture after ${tenths_ms(seen.0)} s, playing after ${tenths_ms(seen.1)} s")
     seen.2
+}
+
+/// Takes the film through each size of the picture that is inside the address, the smallest first, as the menu of qualities does. An address
+/// with only one is left as it is.
+priv fn every_size(mut player: bloodstream.player.Player, log: Log) needs { std.sys.Stdio, bloodstream.player.Native } fails { Stop } {
+    let all: Vec<(u64, u64)> = []
+    let until = std.perf.now_ns() + 3_000_000_000
+    while all.is_empty() && std.perf.now_ns() < until { player.tend(); if player.sizes() is .Some(some) { all = some; break }; bloodstream.player.idle(0.05) }
+    if all.len() < 2 { return }
+    all.sort_by { x, y => (x.0 * x.1).cmp(y.0 * y.1) }
+    log.say("inside the address: ${std.text.join([ "${s.0}x${s.1}" for s in all ], ", ")}")
+    for size in all {
+        let (asked, at) = (std.perf.now_ns(), player.time())
+        player.limit(.Some(size))
+        let came: Option<bloodstream.player.Picture> = .None
+        while came is .None && std.perf.now_ns() - asked < SIZE_NS {
+            bloodstream.player.idle(0.01)
+            player.tend()
+            if player.picture() is .Some(pic) && pic.width == size.0 && pic.height == size.1 { came = .Some(pic) }
+        }
+        let .Some(pic) = came else { fail Stop { why: "no picture of ${size.0}x${size.1} came" } }
+        log.say("no more than ${size.0}x${size.1}: from ${tenths(at)} s, and it is there after ${tenths_ms((std.perf.now_ns() - asked) / 1_000_000)} s, at ${tenths(pic.time)} s of the film")
+        // It plays on in it for a while before the next, as it does for whoever changes it.
+        let _on = sees(mut player, player.time(), "and it plays on", log)?
+    }
 }
 
 /// The first pictures, whether the sound is one that macOS plays, and a jump a minute on. How long the first picture took and the

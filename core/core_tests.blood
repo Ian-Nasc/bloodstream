@@ -47,6 +47,25 @@ test "a word inside another one means nothing" {
     assert f.rip == .Unknown && f.quality == .P720
 }
 
+test "the quality is read from whatever size a name gives, and not only from the usual ones" {
+    let all: [(str, Quality)] = [
+        ("Film 4K", .P2160), ("Film 4320p", .P2160), ("Film 1600p", .P2160), ("Film 3840x1600", .P2160), ("Film 1440p", .P1080), ("Film 1080p60", .P1080), ("Film 1080i", .P1080), ("Film 800p", .P1080)
+        ("Film 1920x798", .P1080), ("Film 720p", .P720), ("Film 1280x534", .P720), ("Film 576p", .P480), ("Film 854x356", .P480), ("Film 480p XviD", .P480), ("Film 360p", .P480)
+        ("Show 1x02", .Unknown), ("Show 12x101", .Unknown), ("Film 1080", .Unknown), ("Film 50p", .Unknown), ("Film", .Unknown)
+    ]
+    for (name, q) in all { assert "$name ${Facts.from_name(name).quality}" == "$name $q" }
+}
+
+test "a name in any language is read, whatever letter comes after a number" {
+    for word in ["2160р", "1080р", "720é", "1920х1080", "1920xх", "1080pх", "480日本", "999🎬", "1080", "９２０p", "x", "1080x", "300ß HDTV", "4K🎬", "99999999999p"] {
+        for name in [word.clone(), "Film $word", "[$word]", "$word-$word", "-$word", "Фильм.$word.mkv"] {
+            let f = Facts.from_name(name)
+            assert f.rip != .Camera && maker_of(name).len() <= 20
+        }
+    }
+    assert Facts.from_name("Фильм 1080p WEB").quality == .P1080 && Facts.from_name("Фильм 2160р").quality == .Unknown
+}
+
 test "Play takes the quality that was asked for, from many" {
     let all: Vec<Source> = [source("Film 2160p", 500, 20), source("Film 720p", 900, 1), source("Film 1080p", 80, 2), source("Film 1080p CAM", 9000, 2), source("Film 1080p b", 0, 2)]
     Wants {}.rank(mut all)
@@ -56,10 +75,10 @@ test "Play takes the quality that was asked for, from many" {
 /// A film of 96 minutes: how large it is in tenths of a gigabyte, and how many have it.
 priv fn release(name: str, tenths: u64, seeders: u32) -> Source { Source { name: name.clone(), hash: name.clone(), bytes: tenths * 100_000_000, seeders: .Some(seeders), facts: Facts.from_name(name) } }
 
-test "of one quality the best picture is taken that comes smoothly, and not the smallest file" {
+test "whoever wants the best picture gets the best that comes smoothly, and not the smallest file" {
     let all: Vec<Source> = [release("Film 1080p BluRay x264 small", 15, 191), release("Film 1080p BluRay x264 good", 98, 97), release("Film 1080p BluRay x264 remux", 310, 90), release("Film 1080p WEB x265", 30, 60)]
     let first: fn(Vec<Source>, Wants) -> str = { x, w => let y = x.clone(); w.rank(mut y); y[0].name.clone() }
-    let film = Wants { seconds: 5760.0 }
+    let film = Wants { size: .Best, seconds: 5760.0 }
     // Nobody measured the line yet, and then it is known to be fast, slow, and very slow.
     assert first(all, film) == "Film 1080p WEB x265"
     assert first(all, Wants { speed: 18e6, ..film.clone() }) == "Film 1080p BluRay x264 good"
@@ -108,6 +127,26 @@ test "the first add-on wins between equals" {
     let all: Vec<Source> = [b, a]
     Wants { order: ["Mine", "Other"] }.rank(mut all)
     assert all[0].from == "Mine"
+}
+
+/// What an add-on has at an address, which nobody says how large it is.
+priv fn from_web(from: str, name: str, url: str) -> Source { Source { name: name.clone(), from: from.clone(), url: url.clone(), facts: Facts { container: Container.from_name(url), ..Facts.from_name(name) } } }
+
+test "an MKV at an address, which macOS does not open there, comes after what it does open" {
+    let all: Vec<Source> = [from_web("A", "Film 1080p", "https://a.example/film.mkv"), from_web("A", "Film 720p", "https://a.example/1280.m3u8")]
+    Wants {}.rank(mut all)
+    assert all[0].name == if std.os.macos() { "Film 720p" } else { "Film 1080p" }
+}
+
+test "whoever changes the quality stays with the add-on, the sound and the way that played" {
+    let playing = from_web("Web", "Film 1080p", "https://a.example/1920.m3u8")
+    let torrent = source("Film 720p BluRay", 900, 1)
+    torrent.from = "Torrents"
+    let all: Vec<Source> = [torrent, from_web("Web", "Film 720p dubbed", "https://a.example/dub.m3u8"), from_web("Web", "Film 720p", "https://a.example/film.mp4"), from_web("Web", "Film 720p", "https://a.example/1280.m3u8")]
+    Wants { quality: .P720, order: ["Torrents", "Web"] }.rank(mut all)
+    assert all[0].from == "Torrents"
+    Wants { quality: .P720, order: ["Torrents", "Web"], like: .Some(playing) }.rank(mut all)
+    assert [if s.hash.is_empty() { s.url.clone() } else { s.from.clone() } for s in all] == ["https://a.example/1280.m3u8", "https://a.example/film.mp4", "https://a.example/dub.m3u8", "Torrents"]
 }
 
 test "the same torrent from two add-ons is there once, with its seeders" {
@@ -237,4 +276,20 @@ test "an address of a channel that says nothing of itself is looked at, and one 
     for no in ["http://tv.example/one.m3u8", "https://tv.example/film.mp4", "http://tv.example/play.php?stream=1", "https://tv.example/one/index.m3u8?x=/a"] { assert !Source { name: "One", url: no.clone(), plain: true }.may_be_endless() }
     // An add-on's film without an ending is most likely a file.
     assert !Source { name: "Film", url: "https://files.example/film" }.may_be_endless() && !Source { name: "Film", hash: "a", url: "x.ts" }.may_be_endless()
+}
+
+test "a source that is picked is kept for what was watched, and for nothing else" {
+    let l = Library {}
+    let show = Title { id: "s", kind: .Series, name: "Show" }
+    l.note(show, Watch { video: "e1", position: 300.0, length: 3000.0, source: "one", shift: 0.5 })
+    l.keep_source("s", "e1", "one")
+    assert l.watch("s", "e1") is .Some(w) && w.shift == 0.5
+    l.keep_source("s", "e1", "two")
+    assert l.watch("s", "e1") is .Some(w) && w.source == "two" && w.shift == 0.0 && w.position == 300.0
+    // Seen to its end, it is still the one for the next time.
+    l.mark_seen(show, Watch { video: "e1", at: 9 })
+    assert l.watch("s", "e1") is .Some(w) && w.finished && w.source == "two"
+    l.keep_source("s", "e2", "two")
+    l.keep_source("nothing", "e1", "two")
+    assert l.entries.len() == 1 && l.entries[0].watches.len() == 1
 }

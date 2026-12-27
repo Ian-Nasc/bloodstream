@@ -75,6 +75,11 @@ test "an episode out of a whole season is named after its own file" {
     assert all[0].facts.picture == .H265 && all[0].facts.container == .Mkv && all[0].facts.tongues.may_have("ita") && !all[0].facts.tongues.may_have("ger")
 }
 
+test "what kind of file is at an address is read from the address, where the name does not say" {
+    let all = read_streams("A", "{\"streams\":[{\"name\":\"A File\\n1080p\",\"url\":\"https://a/film.mkv?key=1.mp4\"},{\"name\":\"A\\n720p\",\"url\":\"https://a/1280.m3u8\"}]}")?
+    assert all[0].facts.container == .Mkv && all[1].facts.container == .Unknown && all[1].plays_here()
+}
+
 test "an add-on can ask for something to be said to an address, and only for what is plain" {
     let hash = "11ea02584fa6351956f35671962ab46354d99060"
     let all = read_streams("A", "{\"streams\":[{\"url\":\"https://a/live.m3u8\",\"behaviorHints\":{\"notWebReady\":true,\"proxyHeaders\":{\"request\":{\"Referer\":\"https://b/\",\"User-Agent\":\"X\",\"host\":\"c\",\"Bad\\nName\":\"d\",\"Cookie\":\"a\\r\\nb\",\"n\":3}}}},{\"infoHash\":\"$hash\",\"behaviorHints\":{\"proxyHeaders\":{\"request\":{\"Referer\":\"https://b/\"}}}},{\"url\":\"https://a/2\",\"behaviorHints\":{\"proxyHeaders\":[1]}}]}")?

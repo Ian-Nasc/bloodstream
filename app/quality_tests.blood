@@ -1,0 +1,168 @@
+/// Changing the quality of a film that plays: what is offered, what is taken, and what happens when that does not play. The sources here
+/// are of every kind there is: torrents, addresses with one quality each, and one address with several inside.
+namespace bloodstream
+
+priv fn from_torrent(name: str, letter: str) -> bloodstream.core.Source {
+    let hash: str = ""
+    for _ in 0..40u64 { hash.push(letter) }
+    bloodstream.core.Source { name: name.clone(), from: "Torrents", hash, seeders: .Some(50), bytes: 2_000_000_000, facts: bloodstream.core.Facts.from_name(name) }
+}
+
+priv fn from_address(name: str, url: str) -> bloodstream.core.Source { bloodstream.core.Source { name: name.clone(), from: "Web", url: url.clone(), facts: bloodstream.core.Facts.from_name(name) } }
+
+priv fn address_film(url: str) -> bloodstream.relay.Playable { bloodstream.relay.Playable { key: "k", url: url.clone(), length: 6000.0 } }
+
+/// What was asked to open last.
+priv fn opens(mut a: App) -> str {
+    let out: str = ""
+    for j in std.mem.take(mut a.jobs) { if j is .Open { source, .. } { out = if source.hash.is_empty() { source.url.clone() } else { source.name.clone() } } }
+    out
+}
+
+/// What was asked to open is there, and its first picture is so large.
+priv fn begins(mut a: App, picture: (u64, u64)) {
+    a.land(.Opened { try_number: a.watch[0].try_number, file: 0, film: .Ok(address_film("https://web")) })
+    let _ = a.saw_picture(picture)
+}
+
+priv fn does_not_play(mut a: App) { a.land(.Opened { try_number: a.watch[0].try_number, file: 0, film: .Err(.Format) }) }
+
+/// A show of two episodes, whose first one plays from the best of `sources`.
+priv fn plays(move sources: Vec<bloodstream.core.Source>, picture: (u64, u64)) -> App {
+    let a = App { now: 1_000_000_000_000, wall: 1_798_000_000, today: "2026-12-26", engine_up: true }
+    a.settings.addons = [bloodstream.core.Addon { base: "https://sources", name: "Sources", streams: true }]
+    let title = bloodstream.core.Title { id: "tt2", kind: .Series, name: "Show" }
+    a.hear(.Play { title: title.clone(), video: "tt2:1:1" })
+    a.learn_episodes(bloodstream.core.Detail { title, episodes: [bloodstream.core.Episode { id: "tt2:1:1", season: 1, number: 1, released: "2020-01-01" }, bloodstream.core.Episode { id: "tt2:1:2", season: 1, number: 2, released: "2020-01-08" }] })
+    a.land(.Streams { base: "https://sources", video: "tt2:1:1", sources })
+    let _ = opens(mut a)
+    begins(mut a, picture)
+    a.watch[0].time = 1200.0
+    a.orders = []
+    a
+}
+
+priv fn offers(a: App) -> str { std.text.join([ "${if o.on { "*" } else { "" }}${o.name}${if o.about.is_empty() { "" } else { " (${o.about})" }}" for o in a.qualities() ], ", ") }
+
+priv fn addresses() -> Vec<bloodstream.core.Source> { [from_address("Web 480p", "https://web/800.m3u8"), from_address("Web 720p", "https://web/1280.m3u8"), from_address("Web 1080p", "https://web/1920.m3u8")] }
+
+test "every quality that some source has is offered once, wherever it comes from, and the one that plays is ticked" {
+    let all = addresses()
+    all.push(from_torrent("Show 2160p x265", "a"))
+    all.push(from_torrent("Show 1080p x264", "b"))
+    all.push(from_torrent("Show", "c"))
+    let a = plays(move all, (1920, 800))
+    assert offers(a) == "4K, *1080p, 720p, 480p" && a.can_change_quality()
+    // One quality is no choice, and neither is one that nobody knows.
+    assert !plays([from_torrent("Show 1080p", "a"), from_torrent("Show 1080p b", "b"), from_torrent("Show", "c")], (1920, 1080)).can_change_quality()
+}
+
+test "another quality goes on where the film was, paused as it was, and with the add-on that played" {
+    let all = addresses()
+    all.push(from_torrent("Show 720p", "a"))
+    let a = plays(move all, (1920, 800))
+    a.hear(.PlayPause)
+    a.hear(.OpenMenu(.Quality))
+    assert a.watch[0].menu is .Quality
+    a.hear(.PickQuality(.Some(.P720)))
+    assert opens(mut a) == "https://web/1280.m3u8" && a.watch[0].menu is .Closed
+    begins(mut a, (1280, 534))
+    assert a.orders.contains(.Open { url: "https://web", start: 1200.0 }) && a.watch[0].paused && offers(a) == "1080p, *720p, 480p"
+    // The one that plays already is only a way to close the menu.
+    a.hear(.PickQuality(.Some(.P720)))
+    assert opens(mut a) == "" && a.watch[0].stage is .Playing
+}
+
+test "the picture that comes counts, and not what the source said" {
+    let a = plays([from_address("Web 1080p", "https://web/a.m3u8"), from_address("Web 480p", "https://web/b.m3u8")], (1280, 720))
+    assert offers(a) == "*720p, 480p"
+}
+
+test "a quality that does not play is tried from another source, and then the film goes on as it was" {
+    let a = plays([from_address("Web 1080p", "https://web/1920.m3u8"), from_torrent("Show 2160p", "a"), from_torrent("Show 2160p b", "b")], (1920, 1080))
+    a.hear(.PickQuality(.Some(.P2160)))
+    let first = opens(mut a)
+    does_not_play(mut a)
+    let second = opens(mut a)
+    assert first.contains("2160p") && second.contains("2160p") && first != second
+    does_not_play(mut a)
+    assert opens(mut a) == "https://web/1920.m3u8" && a.notice.contains("Back to 1080p")
+    begins(mut a, (1920, 1080))
+    assert offers(a) == "4K (Did not play), *1080p" && a.watch[0].start == 1200.0
+    // Whoever wants it all the same gets another try.
+    a.hear(.PickQuality(.Some(.P2160)))
+    assert opens(mut a).contains("2160p")
+}
+
+test "what is inside one address is changed there, and nothing opens anew" {
+    let a = plays([from_address("Web 1080p", "https://web/all.m3u8"), from_torrent("Show 2160p", "a")], (854, 356))
+    a.take_inside([(1920, 798), (1280, 532), (854, 356)])
+    assert offers(a) == "*Automatic (Now 480p), 4K, 1080p, 720p, 480p"
+    let _ = a.saw_picture((1920, 798))
+    assert offers(a).starts_with("*Automatic (Now 1080p)")
+    a.hear(.PickQuality(.Some(.P720)))
+    assert opens(mut a) == "" && a.orders == [Order.Limit(.Some((1280, 532)))] && offers(a) == "Automatic, 4K, 1080p, *720p, 480p"
+    a.orders = []
+    // The player begins anew for it, and an hour into the film that is not one that never began.
+    a.now += 3_600_000_000_000
+    a.hear(.PickQuality(.None))
+    a.follow(.Loading, 1200.0, 0.0)
+    assert a.watch[0].stage is .Playing && a.watch[0].time == 1200.0
+    assert a.orders == [Order.Limit(.None)] && offers(a).starts_with("*Automatic")
+    // What it does not have comes from elsewhere.
+    a.hear(.PickQuality(.Some(.P2160)))
+    assert opens(mut a) == "Show 2160p"
+}
+
+test "the next episode has the quality that was picked, whether as a source or inside an address" {
+    let a = plays(addresses(), (1920, 800))
+    a.hear(.PickQuality(.Some(.P720)))
+    let _ = opens(mut a)
+    begins(mut a, (1280, 534))
+    a.hear(.NextEpisode)
+    a.land(.Streams { base: "https://sources", video: "tt2:1:2", sources: addresses() })
+    assert opens(mut a) == "https://web/1280.m3u8"
+    begins(mut a, (1920, 1080))
+    a.orders = []
+    a.take_inside([(1920, 1080), (1280, 720)])
+    assert a.orders == [Order.Limit(.Some((1280, 720)))]
+    // Whoever picks a source themselves wants that one, and what follows is as it always was.
+    a.hear(.PlaySource(addresses()[2].clone()))
+    assert opens(mut a) == "https://web/1920.m3u8" && a.watch[0].picked is .None
+}
+
+test "a quality that was asked for counts more than the source from last time, and than the people whose release was picked" {
+    let ours = from_torrent("Show.S01E01.1080p.WEB.H264-NTb", "a")
+    let a = plays([ours.clone(), from_torrent("Show.S01E01.1080p.WEB.H264-MANY", "b"), from_torrent("Show.S01E01.720p.WEB.H264-ONE", "c"), from_torrent("Show.S01E01.720p.WEB.H264-TWO", "d")], (1920, 1080))
+    a.hear(.PlaySource(ours.clone()))
+    begins(mut a, (1920, 1080))
+    a.follow(.Playing, 1200.0, 6000.0)
+    a.jobs = []
+    a.hear(.PickQuality(.Some(.P720)))
+    let first = opens(mut a)
+    does_not_play(mut a)
+    let second = opens(mut a)
+    assert first.contains("720p") && second.contains("720p") && first != second
+    // One that is only a still picture is no film in this quality either.
+    a.land(.Opened { try_number: a.watch[0].try_number, file: 0, film: .Ok(bloodstream.relay.Playable { still: true, ..address_film("https://web") }) })
+    assert opens(mut a) == ours.name && a.notice.contains("Back to 1080p")
+    // What it went back to plays, whatever it is.
+    a.land(.Opened { try_number: a.watch[0].try_number, file: 0, film: .Ok(bloodstream.relay.Playable { still: true, ..address_film("https://web") }) })
+    assert a.watch[0].stage is .Playing
+    a.hear(.NextEpisode)
+    a.land(.Streams { base: "https://sources", video: "tt2:1:2", sources: [from_torrent("Show.S01E02.1080p.WEB.H264-NTb", "f"), from_torrent("Show.S01E02.720p.WEB.H264-ONE", "0")] })
+    assert opens(mut a).contains("720p")
+}
+
+test "the quality that somebody changed to is what it plays in the next time too" {
+    let all: Vec<bloodstream.core.Source> = [from_torrent("Show.S01E01.1080p.WEB.H264-NTb", "a"), from_torrent("Show.S01E01.720p.WEB.H264-ONE", "c")]
+    let a = plays(all.clone(), (1920, 1080))
+    a.hear(.PickQuality(.Some(.P720)))
+    begins(mut a, (1280, 720))
+    a.follow(.Playing, 1300.0, 6000.0)
+    a.hear(.CloseFilm)
+    a.jobs = []
+    a.hear(.Play { title: bloodstream.core.Title { id: "tt2", kind: .Series, name: "Show" }, video: "tt2:1:1" })
+    a.land(.Streams { base: "https://sources", video: "tt2:1:1", sources: all })
+    assert opens(mut a).contains("720p") && a.watch[0].start == 1300.0
+}

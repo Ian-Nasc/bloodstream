@@ -51,6 +51,8 @@ pub struct Addon {
 pub struct Settings {
     pub version: u32 = 1
     pub quality: Quality = .P1080
+    /// How large a file Play takes of that quality.
+    pub size: Size = .Balanced
     /// The language of subtitles as three letters, "eng", or nothing for none.
     pub subtitles: str = "eng"
     pub letters: Letters = .Medium

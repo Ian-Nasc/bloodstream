@@ -1,0 +1,38 @@
+/// What tells a still picture that was made as long as a film from a film.
+namespace bloodstream.media
+
+/// Parts of ten seconds, one after the other, as many as there are sizes.
+priv fn tens(n: u64) -> Vec<Part> { [Part { start: i * 10_000, length: 10_000, from: i, to: .Some(i + 1) } for i in 0..n] }
+
+test "a still picture as long as an episode is found out by its parts, which are all of one size" {
+    // As they were in a file that was handed out as a new episode.
+    let seen: [u64; 6] = [10_014_283, 10_014_265, 10_014_283, 10_014_261, 10_014_264, 10_014_282]
+    let sizes: Vec<u64> = [9_955_020u64]
+    for i in 0..200u64 { sizes.push(seen[i % 6]) }
+    sizes.push(1_200_000)
+    assert is_still(tens(sizes.len()), sizes)
+    // Also with a title before it that moves.
+    sizes[1] = 4_000_000
+    sizes[2] = 6_000_000
+    assert is_still(tens(sizes.len()), sizes)
+}
+
+test "a film is none, even one that was made for a steady line" {
+    // Every part within one hundredth of the others.
+    let steady: Vec<u64> = [10_000_000 + (i * 7919 % 200_000) for i in 0..200u64]
+    assert !is_still(tens(200), steady)
+    let film: Vec<u64> = [1_500_000 + (i * 7919 % 1_800_000) for i in 0..200u64]
+    assert !is_still(tens(200), film)
+    // Half of it stands still, as in a film that has a long title.
+    let half: Vec<u64> = [if i < 100 { 10_014_261 } else { 2_000_000 + i * 7919 } for i in 0..200u64]
+    assert !is_still(tens(200), half)
+}
+
+test "of a short one, or a damaged one, nothing is said" {
+    assert !is_still([], []) && !is_still(tens(12), [10_014_261u64 for _ in 0..12u64]) && !is_still(tens(100), [])
+    assert !is_still(tens(100), [0u64 for _ in 0..100u64])
+    assert !is_still([Part { start: 0, length: 0, from: 0, to: .None } for _ in 0..100u64], [5u64 for _ in 0..100u64])
+    let far = [Part { start: 0, length: 1, from: 0, to: .None } for _ in 0..100u64]
+    assert is_still(far, [std.u64.MAX for _ in 0..100u64])
+    assert !is_still_mp4([]) && !is_still_mp4([0u8, 0, 0, 8, 109, 111, 111, 118])
+}

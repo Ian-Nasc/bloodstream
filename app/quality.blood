@@ -1,0 +1,129 @@
+/// The quality of the film that plays: which ones there are, which one it has, and how it gets another. A film has them as sources of
+/// their own, as torrents and most add-ons do, or all inside one address, where the player changes between them. Only this file knows
+/// which of the two it is. It goes by what a source says and by the picture that comes, and never by which add-on has it, so a new
+/// add-on needs nothing here.
+namespace bloodstream
+
+/// The quality that somebody asked for while a film played, and what played then. With `back` the film goes on from that when the other
+/// does not play. For the next episode only the wish is left.
+pub struct Picked { pub quality: bloodstream.core.Quality, pub like: bloodstream.core.Source, pub back: bool = false }
+
+/// One line of the menu. The one without a quality leaves it to the player.
+pub struct Offer { pub quality: Option<bloodstream.core.Quality>, pub name: str, pub about: str = "", pub on: bool }
+
+priv const BEST_FIRST: [bloodstream.core.Quality; 4] = [.P2160, .P1080, .P720, .P480]
+/// So many sources of a quality are tried before the film goes on as it was. Whoever changes it is in the middle of a film.
+priv const TRIES_OF_ONE: u64 = 3
+
+/// The qualities inside the address that plays, or none when it has only one. A television chooses by itself.
+priv fn Watching.inside_now(w: Watching) -> Vec<bloodstream.core.Quality> {
+    if !(w.stage is .Playing) { return [] }
+    let has = [bloodstream.core.Quality.of_size(s.0, s.1) for s in w.inside]
+    let out = [q for q in BEST_FIRST if has.contains(q)]
+    if out.len() > 1 { out } else { [] }
+}
+
+/// The one of them that somebody asked for. Without one the player takes what the line carries.
+priv fn Watching.chosen_inside(w: Watching) -> Option<bloodstream.core.Quality> { if w.picked is .Some(p) && w.inside_now().contains(p.quality) { .Some(p.quality) } else { .None } }
+
+/// What the source that plays has, as far as anybody knows.
+priv fn Watching.quality_now(w: Watching) -> bloodstream.core.Quality { match w.source { .Some(s) => s.facts.quality, .None => .Unknown } }
+
+/// What the menu offers, the best first.
+pub fn App.qualities(a: App) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    if !a.is_watching() { return out }
+    let w: view Watching = a.watch[0]
+    let (inside, chosen, now) = (w.inside_now(), w.chosen_inside(), w.quality_now())
+    if !inside.is_empty() {
+        let about = if chosen is .None && w.picture is .Some((x, y)) { "Now ${bloodstream.core.Quality.of_size(x, y).words()}" } else { "" }
+        out.push(Offer { quality: .None, name: "Automatic", about, on: chosen is .None })
+    }
+    for q in BEST_FIRST {
+        let here = q == now || inside.contains(q)
+        let (any, good) = (false, false)
+        if !here { for s in w.sources { if !good && s.facts.quality == q && s.plays_here() && !s.facts.samples { any = true; good = w.failed.is_empty() || !w.failed.contains(s.key()) } } }
+        if here || any { out.push(Offer { quality: .Some(q), name: q.words(), about: if any && !good { "Did not play" } else { "" }, on: if inside.is_empty() { q == now } else { chosen == .Some(q) } }) }
+    }
+    out
+}
+
+/// There is another one than what plays.
+pub fn App.can_change_quality(a: App) -> bool { a.qualities().any({ o => !o.on && o.quality is .Some(_) }) }
+
+/// Somebody chose one in the menu, or left it to the player.
+pub fn App.pick_quality(mut a: App, which: Option<bloodstream.core.Quality>) {
+    if !a.is_watching() { return }
+    a.watch[0].menu = .Closed
+    a.watch[0].moved = a.now
+    let .Some(playing) = a.watch[0].source.clone() else { return }
+    let .Some(q) = which else { a.watch[0].picked = .None; a.order_limit(.None); return }
+    if a.watch[0].inside_now().contains(q) {
+        a.watch[0].picked = .Some(Picked { quality: q, like: playing })
+        a.limit_picture()
+        return
+    }
+    if q == a.watch[0].quality_now() { return }
+    let all = [s.clone() for s in a.watch[0].sources if s.facts.quality == q && s.plays_here() && !s.facts.samples]
+    a.watch[0].picked = .Some(Picked { quality: q, like: playing, back: true })
+    // What did not play before goes last, and gets another try when there is nothing else.
+    a.wants().rank(mut all)
+    if all.is_empty() { a.watch[0].picked = .None; return }
+    a.watch[0].failed = []
+    a.watch[0].by_hand = false
+    a.open_source(all[0].clone())
+}
+
+/// The quality that was asked for does not play, and the film goes on from the source that did. False when there is still another one to
+/// try, or nothing to go back to.
+pub fn App.go_back_to_playing(mut a: App) -> bool {
+    let .Some(p) = a.watch[0].picked.clone() else { return false }
+    let failed = a.watch[0].failed.clone()
+    if !p.back || failed.contains(p.like.key()) { return false }
+    let left = a.watch[0].sources.any({ s => s.facts.quality == p.quality && s.plays_here() && !s.facts.samples && !failed.contains(s.key()) })
+    if left && failed.len() < TRIES_OF_ONE { return false }
+    let was = p.like.facts.quality
+    a.watch[0].picked = .Some(Picked { quality: p.quality, like: p.like.clone() })
+    a.tell(if was is .Unknown { "${p.quality.words()} did not play. Back to what did." } else { "${p.quality.words()} did not play. Back to ${was.words()}." })
+    // It has played, so it does whatever it is.
+    a.watch[0].by_hand = true
+    a.open_source(p.like)
+    true
+}
+
+/// A picture of the film has another size than the one before. It tells the quality better than any name.
+pub fn App.learn_from_picture(mut a: App, size: (u64, u64)) { if a.watch[0].inside_now().is_empty() { a.learn_quality(bloodstream.core.Quality.of_size(size.0, size.1)) } }
+
+/// The player has read which sizes of the film are inside the address. The one that was asked for before is asked for here too.
+pub fn App.take_inside(mut a: App, move sizes: Vec<(u64, u64)>) {
+    if !a.is_watching() || !(a.watch[0].stage is .Playing) { return }
+    a.watch[0].inside = sizes
+    let all = a.watch[0].inside_now()
+    if all.is_empty() { return }
+    a.learn_quality(all[0])
+    a.limit_picture()
+}
+
+/// Has the player take nothing larger than what was asked for.
+priv fn App.limit_picture(mut a: App) {
+    let .Some(q) = a.watch[0].chosen_inside() else { return }
+    let best: (u64, u64) = (0, 0)
+    for s in a.watch[0].inside { if bloodstream.core.Quality.of_size(s.0, s.1) == q && s.0 * s.1 > best.0 * best.1 { best = s } }
+    a.order_limit(.Some(best))
+}
+
+/// The film begins anew for it, and has as long to come as one that opens.
+priv fn App.order_limit(mut a: App, most: Option<(u64, u64)>) {
+    a.watch[0].since = a.now
+    a.orders.push(.Limit(most))
+}
+
+/// What the source that plays really has, for every list that it is in.
+priv fn App.learn_quality(mut a: App, q: bloodstream.core.Quality) {
+    let .Some(s) = a.watch[0].source.clone() else { return }
+    if q is .Unknown || s.facts.quality == q { return }
+    let key = s.key()
+    if a.watch[0].sources.find_index({ x => x.key() == key }) is .Some(i) { a.watch[0].sources[i].facts.quality = q }
+    s.facts.quality = q
+    a.watch[0].source = .Some(s)
+}

@@ -69,11 +69,14 @@ pub fn App.take_float(mut a: App, on: bool) {
 }
 
 /// The film shows pictures of this size now, of its light release or not. Whether that is news. The shape of the film stays that of the
-/// good release: the small window is not to change with every jump.
-pub fn App.saw_picture(mut a: App, size: (u64, u64), light: bool) -> bool {
+/// good release: the small window is not to change with every jump. And only the good one tells which quality the film has.
+pub fn App.saw_picture(mut a: App, size: (u64, u64), light: bool = false) -> bool {
+    if !a.is_watching() { return false }
     if !light || a.watch[0].shape is .None { a.watch[0].shape = .Some(size) }
+    a.watch[0].sees_light = light || a.sees_only_light()
     let news = a.watch[0].picture != .Some(size)
     a.watch[0].picture = .Some(size)
+    if news && !light && !a.sees_only_light() { a.learn_from_picture(size) }
     news
 }
 
@@ -85,7 +88,11 @@ pub fn App.float_shape(a: App) -> f64 {
 /// Plays a film, or the episode called `video`.
 pub fn App.watch_video(mut a: App, title: bloodstream.core.Title, video: str) {
     let detail: Option<bloodstream.core.Detail> = .None
-    if a.watch.any({ w => w.title.id == title.id }) { detail = a.watch[0].detail.clone() }
+    let picked: Option<Picked> = .None
+    if a.watch.any({ w => w.title.id == title.id }) {
+        detail = a.watch[0].detail.clone()
+        if a.watch[0].picked is .Some(p) { picked = .Some(Picked { quality: p.quality, like: p.like.clone() }) }
+    }
     // Another episode of what is on a television goes there too, and takes the place of the one before without an end in between.
     let on = a.is_casting() && a.watch[0].title.id == title.id
     let there: Option<bloodstream.engine.Device> = if on { a.watch[0].there.clone() } else { .None }
@@ -94,7 +101,7 @@ pub fn App.watch_video(mut a: App, title: bloodstream.core.Title, video: str) {
     let air: Air = if casting is .Some(_) { .There } else { .No }
     a.leave(there is .None && air is .No)
     a.tries += 1
-    let w = Watching { title: title.clone(), detail, video: video.clone(), try_number: a.tries, since: a.now, moved: a.now, start: a.library.resume_at(title.id, video), followed: there is .Some(_) || air is .There, there, air, casting }
+    let w = Watching { title: title.clone(), detail, video: video.clone(), try_number: a.tries, since: a.now, moved: a.now, start: a.library.resume_at(title.id, video), followed: there is .Some(_) || air is .There, there, air, casting, picked }
     if a.desk.any({ d => d.title.id == title.id }) {
         w.detail = a.desk[0].detail.clone()
         // The page of the title has often asked already.
@@ -142,16 +149,21 @@ pub fn App.take_sources(mut a: App, base: str, video: str, came: Vec<bloodstream
         let all = std.mem.take(mut a.desk[0].sources)
         all.append_cloned(came)
         all = bloodstream.core.Source.distinct(move all)
-        wants.rank(mut all)
+        // What was asked for of the film that plays says nothing of the page beside it.
+        bloodstream.core.Wants { quality: a.settings.quality, like: .None, ..wants.clone() }.rank(mut all)
         a.desk[0].sources = all
         a.desk[0].asking.retain({ x => x != base })
     }
     if a.watch.any({ w => w.video == video }) {
         let all = std.mem.take(mut a.watch[0].sources)
         all.append_cloned(came)
-        a.watch[0].sources = bloodstream.core.Source.distinct(move all)
+        all = bloodstream.core.Source.distinct(move all)
+        // What comes late finds its place too, but nothing moves under somebody who reads the list.
+        if a.watch[0].menu != .Sources { wants.rank(mut all) }
+        a.watch[0].sources = all
         a.watch[0].asking.retain({ x => x != base })
         a.choose()
+        a.look_for_light()
     }
     if a.coming.any({ c => c.video == video }) {
         let all = std.mem.take(mut a.coming[0].sources)
@@ -161,9 +173,10 @@ pub fn App.take_sources(mut a: App, base: str, video: str, came: Vec<bloodstream
     }
 }
 
-fn App.wants(a: App) -> bloodstream.core.Wants {
+pub fn App.wants(a: App) -> bloodstream.core.Wants {
     let failed: Vec<str> = if a.is_watching() { a.watch[0].failed.clone() } else { [] }
-    bloodstream.core.Wants { quality: a.settings.quality, speech: a.wants_sound(), order: [x.name.clone() for x in a.settings.addons], failed, seconds: a.length_told(), speed: a.library.speed }
+    let (quality, like): (bloodstream.core.Quality, Option<bloodstream.core.Source>) = if a.is_watching() && a.watch[0].picked is .Some(p) { (p.quality, .Some(p.like.clone())) } else { (a.settings.quality, .None) }
+    bloodstream.core.Wants { quality, like, size: a.settings.size, speech: a.wants_sound(), order: [x.name.clone() for x in a.settings.addons], failed, seconds: a.length_told(), speed: a.library.speed }
 }
 
 /// How long the add-ons say that it is, in seconds, for what plays or for the page that is open. An episode is shorter than a film.
@@ -182,20 +195,62 @@ pub fn seconds_told(s: str) -> f64 {
     if total > 60_000.0 { 0.0 } else { total }
 }
 
-/// Takes the best source, once enough add-ons have answered.
+/// Which of `all`, the best first, plays the video `of.1` of the title `of.0`: the one that it played from before or that somebody picked
+/// for it, or one by those whose release they picked for another episode, and else the best. None of those in `failed`. What was filmed in
+/// a cinema gives way to a real release, which often comes out later. A quality that they asked for while it plays counts more than both.
+pub fn App.which_source(a: App, all: [bloodstream.core.Source], of: (str, str), failed: Vec<str>) -> Option<u64> {
+    let best = all.find_index({ s => a.may_take(s, failed) })?
+    let (before, kin) = (match a.library.watch(of.0, of.1) { .Some(w) => w.source.clone(), .None => "" }, a.library.kin(of.0))
+    if !before.is_empty() && all.find_index({ s => s.key() == before && a.may_take(s, failed) }) is .Some(same) && a.has_wish(of.0, all[same]) { return .Some(if all[same].facts.rip is .Camera && !(all[best].facts.rip is .Camera) { best } else { same }) }
+    if kin.is_empty() { return .Some(best) }
+    // One that hardly anybody has is not worth it.
+    .Some(all.find_index({ s => s.kin() == kin && a.may_take(s, failed) && a.has_wish(of.0, s) && (s.seeders ?? 5) >= 5 }) ?? best)
+}
+
+priv fn App.may_take(a: App, s: bloodstream.core.Source, failed: Vec<str>) -> bool { !failed.contains(s.key()) && (a.settings.screen != .Here || s.plays_here()) }
+
+/// Whether `s` has the quality that somebody asked for while the title `id` played, when they did: see `quality.blood`.
+priv fn App.has_wish(a: App, id: str, s: bloodstream.core.Source) -> bool { !(a.is_watching() && a.watch[0].title.id == id && a.watch[0].picked is .Some(p) && p.quality != s.facts.quality) }
+
+/// Somebody picked a source, in the middle of the film, or in the list on the page of a title. That page can be of another one than floats.
+pub fn App.play_source(mut a: App, s: bloodstream.core.Source, listed: bool) {
+    if !a.is_watching() || listed && a.desk.any({ d => d.video != a.watch[0].video }) {
+        if a.desk.is_empty() { return }
+        let (title, video) = (a.desk[0].title.clone(), a.desk[0].video.clone())
+        a.watch_video(title, video)
+    }
+    if !a.desk.is_empty() { a.desk[0].listing = false }
+    a.watch[0].failed = []
+    a.keep_pick(s)
+    a.open_source(s)
+}
+
+/// Somebody picked `s` for what is on. It plays from that the next time too, and the other episodes from what the same people made.
+pub fn App.keep_pick(mut a: App, s: bloodstream.core.Source) {
+    a.watch[0].picked = .None
+    a.watch[0].by_hand = true
+    // Its place is noted first, and with it what it is that they picked a source for.
+    if a.watch[0].stage is .Playing | .Casting { a.note_place() }
+    let (title, video) = (a.watch[0].title.clone(), a.watch[0].video.clone())
+    a.library.keep_source(title.id, video, s.key())
+    if title.kind is .Series { a.library.keep_kin(title, s.kin()) }
+    a.save_library()
+}
+
+/// Takes the source that it played from before, as soon as an add-on names it, or the best one, once enough add-ons have answered.
 pub fn App.choose(mut a: App) {
     if !a.is_watching() || a.watch[0].stage != .Finding { return }
     let wants = a.wants()
     let all = std.mem.take(mut a.watch[0].sources)
     wants.rank(mut all)
-    let anywhere = a.settings.screen != .Here
-    let best = all.find_index({ s => !wants.failed.contains(s.key()) && (anywhere || s.facts.plays_here()) })
-    let source: Option<bloodstream.core.Source> = if best is .Some(i) { .Some(all[i].clone()) } else { .None }
+    let of = (a.watch[0].title.id.clone(), a.watch[0].video.clone())
+    let source: Option<bloodstream.core.Source> = if a.which_source(all, of, wants.failed) is .Some(i) { .Some(all[i].clone()) } else { .None }
     a.watch[0].sources = all
+    let known = source is .Some(s) && !(s.facts.rip is .Camera) && a.library.watch(of.0, of.1) is .Some(before) && before.source == s.key()
     let waited = a.now - a.watch[0].since > PATIENCE
-    if !a.watch[0].asking.is_empty() && !(waited && source is .Some(_)) { return }
+    if !a.watch[0].asking.is_empty() && !known && !(waited && source is .Some(_)) { return }
     match source {
-        .Some(s) => a.open_source(s)
+        .Some(s) => { a.watch[0].by_hand = false; a.open_source(s) }
         .None => a.watch[0].stage = .Failed(a.why_none())
     }
 }
@@ -230,7 +285,10 @@ pub fn App.open_with(mut a: App, source: bloodstream.core.Source, sound: Option<
     a.watch[0].torrent = .None
     a.watch[0].picture = .None
     a.watch[0].shape = .None
+    a.watch[0].inside = []
     a.watch[0].stalled = false
+    a.watch[0].ran = false
+    a.watch[0].stands_in = false
     a.watch[0].menu = .Closed
     a.watch[0].words_due = .None
     // Another file can be cut in another way, so its last words are not known yet.
@@ -239,7 +297,8 @@ pub fn App.open_with(mut a: App, source: bloodstream.core.Source, sound: Option<
     if a.watch[0].captions is .Inside(_) { a.watch[0].captions = .Off; a.watch[0].said = "" }
     a.jobs.push(.Open { source: source.clone(), language: a.wants_sound(), sound, try_number: n })
     // Whoever chose one of its sounds hears that, and no other release has the same ones.
-    if sound is .None { a.begin_light(source) }
+    a.watch[0].seeks_light = sound is .None
+    a.look_for_light()
 }
 
 /// Closes the player, and remembers where it was for the next one. What plays on a television goes on there until that comes.
@@ -255,6 +314,7 @@ pub fn App.give_up(mut a: App, why: str) {
     a.leave_player()
     let key: Option<str> = match a.watch[0].source { .Some(s) => .Some(s.key()), .None => .None }
     if key is .Some(k) { a.watch[0].failed.push(k.clone()) }
+    if a.go_back_to_playing() { return }
     // The add-ons had their time.
     a.watch[0].asking = []
     // One that is kept and does not play after all is looked for like any other.
@@ -297,6 +357,7 @@ pub fn App.take_film(mut a: App, try_number: u64, file: u32, film: Result<bloods
     if a.sees_only_light() { a.take_good(file, film); return }
     if !(a.watch[0].stage is .Opening) { return }
     match film {
+        .Ok(p) if p.still && !a.watch[0].by_hand => a.give_up("That one is only a still picture.")
         .Ok(p) => { a.begin_film(file, p); a.bring_light() }
         .Err(why) => a.give_up(match why { .Away => "Nobody had that one.", .Format => "That one can’t be played on $HERE.", .NoCues => "One can’t jump around in that one.", .Damaged => "That one is damaged." })
     }
@@ -431,6 +492,7 @@ pub fn App.follow(mut a: App, state: bloodstream.player.State, time: f64, length
     let stalled = state is .Loading | .Waiting && !held
     if stalled && !a.watch[0].stalled { a.watch[0].stalled_at = a.now }
     a.watch[0].stalled = stalled
+    if state is .Playing && !a.sees_only_light() { a.watch[0].ran = true }
     // What the person wants counts. macOS pauses a film by itself too, as when headphones are taken off.
     if a.now >= a.watch[0].paused_at + FOLLOWS { match state { .Paused => a.watch[0].paused = true, .Playing | .Waiting => a.watch[0].paused = false, _ => {} } }
     a.keep_place()
@@ -446,9 +508,12 @@ pub fn App.keep_place(mut a: App) {
 /// Keeps the place in the library, and the library on the disk.
 pub fn App.note_place(mut a: App) {
     if !a.is_watching() || a.watch[0].length <= 0.0 { return }
-    let source = match a.watch[0].source { .Some(s) => s.key(), .None => "" }
-    let place = bloodstream.core.Watch { video: a.watch[0].video.clone(), label: a.watch[0].label.clone(), position: a.watch[0].time, length: a.watch[0].length, finished: a.is_over(), at: a.wall, shift: a.watch[0].shift, source }
     let title = a.watch[0].title.clone()
+    let (source, shift) = (match a.watch[0].source { .Some(s) => s.key(), .None => "" }, a.watch[0].shift)
+    // One that was only opened does not take the place of one that played, and neither does a small one that stands in for those that did not.
+    if a.watch[0].stands_in { source = ""; shift = 0.0 }
+    if (!a.watch[0].ran || a.watch[0].stands_in) && a.watch[0].stage is .Playing && a.library.watch(title.id, a.watch[0].video) is .Some(before) && !before.source.is_empty() { source = before.source.clone(); shift = before.shift }
+    let place = bloodstream.core.Watch { video: a.watch[0].video.clone(), label: a.watch[0].label.clone(), position: a.watch[0].time, length: a.watch[0].length, finished: a.is_over(), at: a.wall, shift, source }
     a.library.note(title, place)
     a.save_library()
 }
@@ -518,7 +583,7 @@ pub fn App.may_fetch_next(a: App) -> Option<(bloodstream.core.Source, u64)> {
     if !(w.stage is .Playing) || !whole && (w.length <= 0.0 || w.ahead < left || left > 300.0) { return .None }
     let all = a.coming[0].sources.clone()
     a.wants().rank(mut all)
-    let i = all.find_index({ s => a.settings.screen != .Here || s.facts.plays_here() })?
+    let i = a.which_source(all, (w.title.id.clone(), a.coming[0].video.clone()), [])?
     .Some((all[i].clone(), a.coming[0].try_number))
 }
 

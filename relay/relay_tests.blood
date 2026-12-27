@@ -206,3 +206,12 @@ test "a player that reads the file by itself hears every sound, and the best of 
     let film = whole_film(o, h)
     assert film.key == "a-0-1" && film.outlets.is_empty() && film.remake is .None
 }
+
+test "a film whose parts are all of one size is a still picture, and it says so before anybody waits for it" {
+    let h = bloodstream.media.Header { length: 600_000.0, tracks: [bloodstream.media.Track { number: 1, kind: .Video, codec: "V_MPEG4/ISO/AVC" }], cues: [bloodstream.media.Cue { time: i * 10_000, cluster: 1_000 + i * 10_014_262 } for i in 0..60u64] }
+    let o = Order { hash: "a", file: 0, size: 60 * 10_014_262 }
+    let real = h.clone()
+    assert whole_film(o, h).is_still()
+    for i in 0..real.cues.len() { real.cues[i].cluster += i * 7919 % 13 * 100_000 }
+    assert !whole_film(o, real).is_still()
+}

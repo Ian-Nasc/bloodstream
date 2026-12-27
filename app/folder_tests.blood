@@ -12,6 +12,9 @@ test "only the folders that the engine names are films" {
     assert hash8_of("Night-of-the-Living-Dead-ab12CD34") == .Some("ab12cd34")
     assert hash8_of(".torr-state") is .None && hash8_of("Holiday photos") is .None && hash8_of("x-ab12cd3g") is .None
     assert hash8_of("../x-ab12cd34") is .None
+    // What else lies in a folder that somebody chose can have a name in any language.
+    for name in ["Семейное видео", "家族のビデオ二〇二六", "Vidéos été 2026é", "🎬🎬🎬🎬", "x-аб12cd34"] { assert hash8_of(name) is .None }
+    assert hash8_of("Ночь-ab12cd34") == .Some("ab12cd34")
 }
 
 test "what was watched longest ago goes first, and what plays never" {

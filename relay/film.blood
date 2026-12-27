@@ -34,6 +34,8 @@ pub struct Playable {
     pub shape: Option<(u64, u64)> = .None
     /// What is said in it can be listened to: see `spoken.blood`.
     pub listens: bool = false
+    /// It is a still picture that was made as long as a film: see `still.blood` of `media`.
+    pub still: bool = false
     /// What the player has to say to the address besides, as names and values. Nothing for a film that the relay hands out.
     pub headers: Vec<(str, str)> = []
 }
@@ -240,6 +242,9 @@ fn open_film(e: bloodstream.engine.Engine, o: Order, move h: bloodstream.media.H
     }
     Film { key: "${o.hash}-${o.file}-${if wanted.len() > 1 { wanted[1] } else { 0 }}${if o.abroad { "-tv" } else { "" }}", hash: o.hash.clone(), file: o.file, size: o.size, pictures: if o.abroad { [] } else { [t.clone() for t in h.tracks if t.has_pictures()] }, header: h, parts, outlets, video, sound: sound ?? 0, language: o.language.clone(), remake, mp4: place.1 }
 }
+
+/// Whether nothing moves in it.
+fn Film.is_still(f: Film) -> bool { bloodstream.media.is_still(f.parts, match f.mp4 { .Some(m) => m.picture_bytes(f.parts), .None => bloodstream.media.part_bytes(f.parts, f.size) }) }
 
 /// The same for a player that reads the file by itself. It is kept for its chapters and the names of its tracks, and never cut.
 fn whole_film(o: Order, move h: bloodstream.media.Header) -> Film {
